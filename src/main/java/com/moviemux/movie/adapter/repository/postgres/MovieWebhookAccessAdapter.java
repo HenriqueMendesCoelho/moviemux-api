@@ -1,5 +1,6 @@
 package com.moviemux.movie.adapter.repository.postgres;
 
+import com.moviemux.movie.adapter.repository.MovieNoteRepository;
 import com.moviemux.movie.adapter.repository.MovieRepository;
 import com.moviemux.movie.adapter.repository.postgres.entity.MovieDiscordEntity;
 import com.moviemux.movie.domain.model.MovieWebhookSnapshot;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class MovieWebhookAccessAdapter implements MovieWebhookAccess {
   private final MovieRepository repository;
+  private final MovieNoteRepository notes;
   private final com.moviemux.user.domain.repository.UserIdentityLookup identities;
   private final org.springframework.transaction.support.TransactionTemplate transactions;
 
@@ -39,7 +41,9 @@ public class MovieWebhookAccessAdapter implements MovieWebhookAccess {
                   public MovieWebhookSnapshot snapshot() {
                     return transactions.execute(
                         status -> {
-                          var snapshotMovie = repository.findById(movie.getId()).orElseThrow();
+                          // Query the owning side: the inverse Movie.notes collection may already be
+                          // initialized before a note is inserted or deleted in this transaction.
+                          var ratings = notes.findAllByIdMovieId(movie.getId());
                           return new MovieWebhookSnapshot(
                               movie.getId(),
                               movie.getPortugueseTitle(),
@@ -49,18 +53,16 @@ public class MovieWebhookAccessAdapter implements MovieWebhookAccess {
                                   ? null
                                   : identities.find(movie.getUserId()).orElseThrow().name(),
                               movie.getCreatedAt(),
-                              snapshotMovie.getNotes() == null
-                                  ? null
-                                  : snapshotMovie.getNotes().stream()
-                                      .map(
-                                          note ->
-                                              new MovieWebhookSnapshot.Rating(
-                                                  identities
-                                                      .find(note.getId().getUserId())
-                                                      .orElseThrow()
-                                                      .name(),
-                                                  note.getNote()))
-                                      .toList());
+                              ratings.stream()
+                                  .map(
+                                      note ->
+                                          new MovieWebhookSnapshot.Rating(
+                                              identities
+                                                  .find(note.getId().getUserId())
+                                                  .orElseThrow()
+                                                  .name(),
+                                              note.getNote()))
+                                  .toList());
                         });
                   }
 

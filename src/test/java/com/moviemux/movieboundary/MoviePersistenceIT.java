@@ -55,6 +55,8 @@ class MoviePersistenceIT {
     @Autowired MovieGenreRepository genres;
     @Autowired com.moviemux.movie.adapter.repository.MovieRepository legacyMovies;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.moviemux.movie.domain.repository.MovieWebhookAccess webhookMovies;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
 
     private MovieActor actor() {
         UUID id = UUID.randomUUID();
@@ -99,6 +101,34 @@ class MoviePersistenceIT {
         assertThat(movies.findById(inserted.getId())).isEmpty();
         assertThat(notes.findById(savedNote.getId())).isEmpty();
         assertThat(jdbc.queryForObject("select count(*) from \"user\" where id=?",Long.class,user.id())).isEqualTo(1L);
+    }
+
+    @Test
+    void discordSnapshotQueriesCurrentRatingsEvenAfterMovieCollectionIsLoaded() {
+        MovieActor first = actor();
+        MovieActor second = actor();
+        Movie inserted = movie(first, "Discord rating refresh", List.of());
+        inserted.setShowNotes(true);
+        movies.save(inserted);
+        notes.save(MovieNote.builder().movie(inserted).user(first).note(4).build());
+
+        transactions.executeWithoutResult(status -> {
+            var stale = movies.findById(inserted.getId()).orElseThrow();
+            assertThat(stale.getNotes()).extracting(MovieNote::getNote).containsExactly(4);
+            var target = webhookMovies.find(inserted.getId()).orElseThrow();
+            MovieNote added = notes.save(MovieNote.builder().movie(inserted).user(second).note(8).build());
+            assertThat(target.snapshot().ratings())
+                    .extracting(MovieWebhookSnapshot.Rating::note).containsExactlyInAnyOrder(4, 8);
+            added.setNote(10);
+            notes.save(added);
+            assertThat(target.snapshot().ratings())
+                    .extracting(MovieWebhookSnapshot.Rating::note).containsExactlyInAnyOrder(4, 10);
+            notes.delete(notes.findById(new MovieNoteKey(first.id(), inserted.getId())).orElseThrow());
+            assertThat(target.snapshot().ratings())
+                    .extracting(MovieWebhookSnapshot.Rating::note).containsExactly(10);
+        });
+        assertThat(movies.findById(inserted.getId()).orElseThrow().getNotes())
+                .extracting(MovieNote::getNote).containsExactly(10);
     }
 
     @Test
