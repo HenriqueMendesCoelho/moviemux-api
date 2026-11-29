@@ -1,9 +1,11 @@
 package com.moviemux.rankingcontent.adapter.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.moviemux.ranking.domain.model.RankingActor;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.usecase.WriteOwnRoundRatingUseCase;
+import com.moviemux.rankingcontent.domain.model.OwnRatingRecovery;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DataAccessException;
@@ -36,6 +38,17 @@ public class OwnRoundRatingController {
     var result=useCase.update(actor,rankingId,roundId,score);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RatingResponse(result.roundId(),result.score()));
   }
+  @DeleteMapping
+  public ResponseEntity<OwnRatingRecovery.Removal> remove(@PathVariable UUID rankingId,@PathVariable UUID roundId,
+      @AuthenticationPrincipal(expression="userid") UUID actorId,@AuthenticationPrincipal UserDetails principal) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(useCase.remove(actor(actorId,principal),rankingId,roundId));
+  }
+  @PostMapping("/restore")
+  public ResponseEntity<RestorationResponse> restore(@PathVariable UUID rankingId,@PathVariable UUID roundId,
+      @AuthenticationPrincipal(expression="userid") UUID actorId,@AuthenticationPrincipal UserDetails principal) {
+    var restored=useCase.restore(actor(actorId,principal),rankingId,roundId);
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RestorationResponse(restored.roundId(),restored.score()));
+  }
   private RankingActor actor(UUID actorId,UserDetails principal) {
     if(actorId==null || principal==null)throw new RankingEntriesDeniedException();
     return new RankingActor(actorId,principal.isEnabled() && principal.isAccountNonLocked()
@@ -47,6 +60,7 @@ public class OwnRoundRatingController {
     if(value<0 || value>10)throw new InvalidOwnRoundRatingException();
     return value;
   }
+  public record RestorationResponse(UUID roundId,@JsonInclude(JsonInclude.Include.ALWAYS) Integer score) {}
   public record RatingRequest(JsonNode score) {}
   public record RatingResponse(UUID roundId,int score) {}
   @ExceptionHandler(RankingEntriesDeniedException.class)

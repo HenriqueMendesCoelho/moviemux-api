@@ -3,6 +3,8 @@ package com.moviemux.rankingcontent.adapter.repository.postgres;
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.model.OwnRoundRating;
+import com.moviemux.rankingcontent.domain.model.OwnRatingRecovery;
+import java.time.OffsetDateTime;
 import com.moviemux.rankingcontent.domain.port.WriteOwnRoundRating;
 import java.util.HashMap;
 import java.util.Objects;
@@ -34,15 +36,61 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     return write(rankingId, roundId, actorUserId, score, false);
   }
 
-  private record LockedRanking(UUID owner, boolean archived) {}
+  @Override
+  public OwnRatingRecovery.Removal remove(UUID rankingId, UUID roundId, UUID actorUserId) {
+    var params = recoveryScope(rankingId,roundId,actorUserId);
+    var expiry = jdbc.query("""
+        with removed as (
+          delete from ranking_movie_rating where ranking_id=:ranking and round_id=:round and author_id=:author
+          returning ranking_id,round_id,author_id,score,created_at,updated_at
+        )
+        insert into ranking_movie_rating_recovery(ranking_id,round_id,author_id,score,created_at,updated_at,removed_at)
+        select ranking_id,round_id,author_id,score,created_at,updated_at,clock_timestamp() from removed
+        on conflict(ranking_id,round_id,author_id) do update set score=excluded.score,
+          created_at=excluded.created_at,updated_at=excluded.updated_at,removed_at=excluded.removed_at
+        returning removed_at+interval '24 hours' expiry
+        """, params, (row,n)->row.getObject("expiry",OffsetDateTime.class));
+    if (expiry.isEmpty()) {
+      // A retry after a successful response was lost returns the same deadline, never extends it.
+      expiry = jdbc.query("""
+          select removed_at+interval '24 hours' expiry from ranking_movie_rating_recovery
+          where ranking_id=:ranking and round_id=:round and author_id=:author
+            and removed_at>clock_timestamp()-interval '24 hours'
+          """,params,(row,n)->row.getObject("expiry",OffsetDateTime.class));
+    }
+    if (expiry.isEmpty()) throw new RankingEntriesDeniedException();
+    return new OwnRatingRecovery.Removal(roundId,expiry.getFirst());
+  }
 
-  private OwnRoundRating write(UUID rankingId, UUID roundId, UUID actorUserId, int score, boolean creating) {
-    if (score < 0 || score > 10) throw new InvalidOwnRoundRatingException();
-    var params = new HashMap<String, Object>();
-    params.put("ranking", Objects.requireNonNull(rankingId));
-    params.put("round", Objects.requireNonNull(roundId));
-    params.put("actor", Objects.requireNonNull(actorUserId));
-    params.put("score", score);
+  @Override
+  public OwnRatingRecovery.Restoration restore(UUID rankingId, UUID roundId, UUID actorUserId) {
+    var params = recoveryScope(rankingId,roundId,actorUserId);
+    var restored = jdbc.query("""
+        insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at,updated_at)
+        select ranking_id,round_id,author_id,score,created_at,updated_at from ranking_movie_rating_recovery
+        where ranking_id=:ranking and round_id=:round and author_id=:author
+          and removed_at>clock_timestamp()-interval '24 hours' for update
+        on conflict do nothing returning score
+        """,params,(row,n)->new OwnRatingRecovery.Restoration(roundId,row.getObject("score",Integer.class)));
+    if (restored.isEmpty()) throw new RankingEntriesDeniedException();
+    return restored.getFirst();
+  }
+
+  private HashMap<String,Object> recoveryScope(UUID rankingId,UUID roundId,UUID actorUserId){
+    var params=new HashMap<String,Object>();
+    params.put("ranking",Objects.requireNonNull(rankingId));
+    params.put("round",Objects.requireNonNull(roundId));
+    params.put("actor",Objects.requireNonNull(actorUserId));
+    lockAuthorizedRound(params,actorUserId);
+    var authors=jdbc.query("""
+        select author_id from ranking_author_identity where ranking_id=:ranking and account_id=:actor
+        """,params,(row,n)->row.getObject("author_id",UUID.class));
+    if(authors.isEmpty())throw new RankingEntriesDeniedException();
+    params.put("author",authors.getFirst());
+    return params;
+  }
+
+  private void lockAuthorizedRound(HashMap<String,Object> params,UUID actorUserId){
     // Same lock order as membership/grant changes: authorization is re-read after waiting.
     var ranks = jdbc.query("select owner_user_id, archived_at from ranking where id=:ranking for update", params,
         (row, n) -> new LockedRanking(row.getObject("owner_user_id", UUID.class), row.getObject("archived_at") != null));
@@ -50,6 +98,9 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     var members = jdbc.query("select active from ranking_membership where ranking_id=:ranking and user_id=:actor for update", params,
         (row, n) -> row.getBoolean("active"));
     if (members.isEmpty() || !members.get(0)) throw new RankingEntriesDeniedException();
+    if (!Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from user_statistics where user_id=:actor and consecutive_failed_login_attempts<10)",
+        params, Boolean.class))) throw new RankingEntriesDeniedException();
     var rank = ranks.get(0);
     if (!rank.owner().equals(actorUserId) && !Boolean.TRUE.equals(jdbc.queryForObject("""
         select exists(select 1 from ranking_membership_grant
@@ -62,6 +113,18 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
         where r.ranking_id=:ranking and r.round_id=:round and e.removed_at is null for update of e,r
         """, params, (row, n) -> row.getObject("round_id", UUID.class));
     if (rounds.isEmpty()) throw new RankingEntriesDeniedException();
+  }
+
+  private record LockedRanking(UUID owner, boolean archived) {}
+
+  private OwnRoundRating write(UUID rankingId, UUID roundId, UUID actorUserId, int score, boolean creating) {
+    if (score < 0 || score > 10) throw new InvalidOwnRoundRatingException();
+    var params = new HashMap<String, Object>();
+    params.put("ranking", Objects.requireNonNull(rankingId));
+    params.put("round", Objects.requireNonNull(roundId));
+    params.put("actor", Objects.requireNonNull(actorUserId));
+    params.put("score", score);
+    lockAuthorizedRound(params, actorUserId);
     // Editing a missing rating must not allocate a new contextual identity.
     UUID authorId;
     if (creating) {
