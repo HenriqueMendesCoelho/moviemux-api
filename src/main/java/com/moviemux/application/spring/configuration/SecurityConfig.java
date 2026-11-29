@@ -102,7 +102,7 @@ public class SecurityConfig {
 		http.cors(withDefaults());
 		http.csrf(AbstractHttpConfigurer::disable);
 		http.authorizeHttpRequests(authz -> authz.requestMatchers(PUBLIC_MATCHERS).permitAll()
-				.requestMatchers(MANUAL_CATALOG).hasAuthority("ROLE_ADM")
+				.requestMatchers(MANUAL_CATALOG,"/restricted/movies/catalog/**").hasAuthority("ROLE_ADM")
 				.requestMatchers(ADMIN_REGISTRATION).hasAuthority("ROLE_ADM")
 				.requestMatchers(HttpMethod.GET, "/actuator/**")
 				.hasAuthority("ROLE_ADM")
