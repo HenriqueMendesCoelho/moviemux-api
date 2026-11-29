@@ -111,3 +111,9 @@ tables="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc 
   "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")"
 test "$tables" = 29
 printf '%s\n' 'PASS: V1 through V19 applied exactly once; 28 application tables plus Flyway history'
+
+# Verify the packaged operator entrypoint without connecting to any database.
+docker run --rm --network none --entrypoint java "$image" \
+  -Dloader.main=com.moviemux.ranking.adapter.repository.postgres.LegacyCutoverCli \
+  -cp /app/moviemux.jar org.springframework.boot.loader.launch.PropertiesLauncher --help \
+  | grep -F 'MovieMux legacy cutover operator: status | fence | preview | apply'

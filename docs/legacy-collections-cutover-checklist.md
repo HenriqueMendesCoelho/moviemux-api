@@ -1,10 +1,9 @@
 # Legacy MovieMux collection: operator preparation
 
 This is a preparation checklist, not approval to run a production cutover. The
-repository currently exposes an offline migration primitive, not a supported
-startup job, shell command, or public endpoint. Any actual invocation requires
-a separately reviewed runner and target, including explicit authorization for
-the environment and data. Use disposable synthetic PostgreSQL for development
+repository exposes an explicit offline operator CLI over the audited migration
+primitive, never a startup job or public endpoint. Actual invocation requires
+separate authorization for the exact environment and data. Use disposable synthetic PostgreSQL for development
 and CI. Keep production snapshots in the owner's controlled infrastructure.
 
 ## Inputs to review before the maintenance window
@@ -65,8 +64,9 @@ sensitive identifiers.
   Exercise both through the gateway, not only directly on one backend. A fallback
   must serve both paths and tolerate the same exact schema while either client
   can still use it.
-- Keep other gates independent: production collection quota must be explicitly
-  set (archived collections count); enable TMDB/picker, own-rating copy and
+- Keep other gates independent: ordinary-user collection creation quota must be explicitly
+  set (archived collections count; global ADM exempt); ordinary participation
+  is capped at 300 active memberships; enable TMDB/picker, own-rating copy and
   eligible entry cleanup only with their own verified config, protections and
   rehearsal. Do not mix XP, TV, new admission policy or new account rules into
   this snapshot.
@@ -74,3 +74,48 @@ sensitive identifiers.
   UI can actually use. After new contextual writes, an old legacy reader cannot
   be assumed to see those changes; preserve them and use a reviewed forward-fix
   or explicit recovery plan instead of promising lossless rollback.
+
+
+## Operator CLI (isolated rehearsal before production)
+
+The production JAR includes a separate process entrypoint. It does not start the
+web application, load normal application configuration, send external effects,
+or auto-apply a plan. Use the exact reviewed candidate image/JAR. Existing
+application startup still runs Flyway structural migrations; the business-data
+cutover is an explicit operation because it changes what clients can see/write.
+
+Required environment variables (use a protected local env file, never commit it):
+
+- `MOVIEMUX_CUTOVER_JDBC_URL` (PostgreSQL JDBC URL without embedded credentials)
+- `MOVIEMUX_CUTOVER_EXPECTED_DATABASE` (independently confirmed actual target database)
+- `MOVIEMUX_CUTOVER_SCHEMA` (independently confirmed target schema)
+- `MOVIEMUX_CUTOVER_OPERATOR`, `MOVIEMUX_CUTOVER_PASSWORD` (authorized Flyway/operator login, not runtime)
+- `MOVIEMUX_CUTOVER_RUNTIME_ROLES` (comma-separated exact active/prospective app logins, no spaces)
+- `MOVIEMUX_CUTOVER_OWNER_ID` (existing reviewed owner UUID) and `MOVIEMUX_CUTOVER_COLLECTION_ID` (one new unused UUID)
+- `MOVIEMUX_CUTOVER_MAX_SOURCE_ROWS` (reviewed ceiling 1–100000)
+- `MOVIEMUX_CUTOVER_MAINTENANCE_ACK` (set to `BACKUP_VERIFIED_AND_READERS_WRITERS_DRAINED` **only after** the stated maintenance prerequisites are actually met)
+- `MOVIEMUX_CUTOVER_PLAN` (exact single-line reviewed JSON emitted by preview; required only for apply)
+
+Commands use the exact same binding and credentials throughout. The wrapper
+checks target database/schema/effective and login role, exact successful V1–V19
+Flyway history, and explicit operator/runtime separation before fencing or applying.
+The primitive additionally validates each runtime login's effective privileges.
+
+```sh
+java -Dloader.main=com.moviemux.ranking.adapter.repository.postgres.LegacyCutoverCli \\
+  -cp /app/moviemux.jar org.springframework.boot.loader.launch.PropertiesLauncher status
+# Only after maintenance, backup restore proof and independent verification:
+# replace the final "status" argument with "fence", then "preview".
+# Review preview's exact JSON fingerprint + counts and binding offline.
+# Set MOVIEMUX_CUTOVER_PLAN from that reviewed output; run with final argument "apply".
+# Recheck status == ACTIVE and verify membership, counts and authorized resolver.
+```
+
+For a Docker image, run an independently authorized ephemeral operator container
+on the confirmed database's Docker network using the protected env file and
+`--entrypoint java` plus the arguments above. Do not start the regular API
+entrypoint as the operator. Do not replace the reviewed JSON with a fresh preview
+without reviewing it: drift is a hard failure. Never use production as a rehearsal.
+A successful status call alone does not prove the backup, writer drain, role grants,
+plan or ingress is safe. If fence succeeds but apply fails, keep maintenance in
+place; do not bypass the interlock or restart the old legacy writer.

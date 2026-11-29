@@ -4,7 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moviemux.application.spring.security.util.JWTUtil;
-import com.moviemux.ranking.adapter.repository.postgres.OfflineLegacyRankingMigration;
+import com.moviemux.ranking.adapter.repository.postgres.LegacyCutoverCli;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -43,7 +49,6 @@ class LegacyBoardCutoverHttpIT {
   private static boolean ownsSchema,ownsRole;
   private static HttpServer external;
   private static JdbcTemplate jdbc;
-  private static OfflineLegacyRankingMigration operator;
   private static final AtomicInteger OUTBOUND=new AtomicInteger();
   @LocalServerPort private int port;
   @Autowired private JWTUtil jwt;
@@ -72,7 +77,6 @@ class LegacyBoardCutoverHttpIT {
     jdbc.execute("grant select,insert,update,delete on all tables in schema "+SCHEMA+" to "+RUNTIME);
     jdbc.execute("grant usage,select on all sequences in schema "+SCHEMA+" to "+RUNTIME);
     jdbc.execute("revoke all on legacy_board_cutover,flyway_schema_history from "+RUNTIME);
-    operator=new OfflineLegacyRankingMigration(operatorSource,100,Set.of(RUNTIME));
     props.add("spring.datasource.url",()->url);
     props.add("spring.datasource.username",()->RUNTIME);
     props.add("spring.datasource.password",()->PASS);
@@ -125,7 +129,13 @@ class LegacyBoardCutoverHttpIT {
     assertCode(call("GET",link,member.token(),null),404,"ranking.not_found");
 
     jdbc.update("update movie set created_at=clock_timestamp()-interval '40 minutes' where id=?",movie);
-    operator.fence(owner.id(),ranking,true);
+    var operatorEnv=operatorEnvironment(owner.id(),ranking);
+    assertThat(JSON.readTree(operatorCommand("status",operatorEnv)).path("phase").asText()).isEqualTo("LEGACY");
+    var wrongTarget=new HashMap<>(operatorEnv);wrongTarget.put("MOVIEMUX_CUTOVER_EXPECTED_DATABASE","wrong_target");
+    assertThatThrownBy(()->operatorCommand("fence",wrongTarget)).hasMessage("cutover.target_mismatch");
+    var noAck=new HashMap<>(operatorEnv);noAck.remove("MOVIEMUX_CUTOVER_MAINTENANCE_ACK");
+    assertThatThrownBy(()->operatorCommand("fence",noAck)).hasMessage("cutover.maintenance_required");
+    assertThat(JSON.readTree(operatorCommand("fence",operatorEnv)).path("phase").asText()).isEqualTo("FENCED");
     for(String path:List.of("/movie","/movie/"+movie,"/movie/"+UUID.randomUUID(),"/movie/note/"+movie,
         "/movie/genres-with-movies","/statistic/movies"))
       assertCode(call("GET",path,member.token(),null),410,"movie.legacy_board_retired");
@@ -138,8 +148,12 @@ class LegacyBoardCutoverHttpIT {
     assertThat(jdbc.queryForObject("select show_notes from movie where id=?",Boolean.class,movie)).isFalse();
     assertThat(jdbc.queryForObject("select note from movie_note where movie_id=?",Integer.class,movie)).isEqualTo(8);
 
-    var plan=operator.preview(owner.id(),ranking);
-    assertThat(operator.apply(plan,true).alreadyApplied()).isFalse();
+    var plan=operatorCommand("preview",operatorEnv);
+    assertThat(JSON.readTree(plan).path("ratings").asLong()).isEqualTo(1L);
+    assertThatThrownBy(()->operatorCommand("apply",operatorEnv)).hasMessage("cutover.invalid_reviewed_plan");
+    operatorEnv.put("MOVIEMUX_CUTOVER_PLAN",plan);
+    assertThat(JSON.readTree(operatorCommand("apply",operatorEnv)).path("alreadyApplied").asBoolean()).isFalse();
+    assertThat(JSON.readTree(operatorCommand("status",operatorEnv)).path("phase").asText()).isEqualTo("ACTIVE");
     assertCode(call("GET","/movie/"+movie,member.token(),null),410,"movie.legacy_board_retired");
     assertCode(call("PATCH","/movie/note/"+movie+"/update",member.token(),noteBody),410,"movie.legacy_board_retired");
     assertThat(call("GET","/movie/genres",member.token(),null).statusCode()).isEqualTo(baselineGenre);
@@ -161,6 +175,28 @@ class LegacyBoardCutoverHttpIT {
     assertThat(OUTBOUND.get()).isZero();
     jdbc.update("delete from legacy_board_cutover where singleton"); // Simulated corruption in owned synthetic schema only.
     assertCode(call("GET","/movie/"+movie,member.token(),null),503,"movie.legacy_board_unavailable");
+  }
+
+  private Map<String,String> operatorEnvironment(UUID owner, UUID collection) {
+    var env=new HashMap<String,String>();
+    env.put("MOVIEMUX_CUTOVER_JDBC_URL",url);
+    env.put("MOVIEMUX_CUTOVER_EXPECTED_DATABASE",jdbc.queryForObject("select current_database()",String.class));
+    env.put("MOVIEMUX_CUTOVER_SCHEMA",SCHEMA);
+    env.put("MOVIEMUX_CUTOVER_OPERATOR",ownerLogin);
+    env.put("MOVIEMUX_CUTOVER_PASSWORD",password);
+    env.put("MOVIEMUX_CUTOVER_MAINTENANCE_ACK","BACKUP_VERIFIED_AND_READERS_WRITERS_DRAINED");
+    env.put("MOVIEMUX_CUTOVER_OWNER_ID",owner.toString());
+    env.put("MOVIEMUX_CUTOVER_COLLECTION_ID",collection.toString());
+    env.put("MOVIEMUX_CUTOVER_MAX_SOURCE_ROWS","100");
+    env.put("MOVIEMUX_CUTOVER_RUNTIME_ROLES",RUNTIME);
+    return env;
+  }
+  private String operatorCommand(String action,Map<String,String> env) throws Exception {
+    var bytes=new ByteArrayOutputStream();
+    try(var out=new PrintStream(bytes,true,StandardCharsets.UTF_8)) {
+      LegacyCutoverCli.run(new String[]{action},env,out);
+    }
+    return bytes.toString(StandardCharsets.UTF_8).strip();
   }
 
   private Account account(boolean admin){
