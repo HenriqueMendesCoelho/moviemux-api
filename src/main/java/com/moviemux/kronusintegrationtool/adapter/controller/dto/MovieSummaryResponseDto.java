@@ -32,6 +32,7 @@ public class MovieSummaryResponseDto {
 	private List<String> genres;
 	private LocalDate releaseDate;
 	private Integer runtime;
+	private String backdropPath;
 
 	public MovieSummaryResponseDto(MovieSummary summary) {
 		tmdbId = summary.getTmdbId();
@@ -48,6 +49,7 @@ public class MovieSummaryResponseDto {
 		genres = summary.getGenres();
 		releaseDate = summary.getReleaseDate();
 		runtime = summary.getRuntime();
+		backdropPath = summary.getBackdropPath();
 	}
 
 }

@@ -17,7 +17,12 @@ public final class CatalogResponseMapper {
                 // Preserve the existing transport mapping; changing this requires a separate behavior decision.
                 .urlImageEnglish(value.getUrlImagePortuguese()).portugueseUrlTrailer(value.getPortugueseUrlTrailer())
                 .englishUrlTrailer(value.getEnglishUrlTrailer()).genres(value.getGenres())
-                .description(value.getDescription()).releaseDate(value.getReleaseDate()).runtime(value.getRuntime()).build();
+                .description(value.getDescription()).releaseDate(value.getReleaseDate()).runtime(value.getRuntime())
+                .backdropPath(safeBackdrop(value.getBackdropPath())).build();
+    }
+    private static String safeBackdrop(String path) {
+        if (path==null || !path.matches("/[A-Za-z0-9_-]{1,200}\\.(?:jpg|jpeg|png|webp)")) return null;
+        return path;
     }
     public static MovieSearch search(MovieSearchResponseDto value) {
         return MovieSearch.builder().page(value.getPage()).totalPages(value.getTotalPages()).totalResults(value.getTotalResults())

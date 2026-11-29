@@ -29,4 +29,5 @@ public class MovieSummary {
   private List<String> genres;
   private LocalDate releaseDate;
   private Integer runtime;
+  private String backdropPath;
 }

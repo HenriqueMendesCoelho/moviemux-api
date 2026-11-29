@@ -35,6 +35,7 @@ public class MovieSummaryResponseDto {
 	private List<String> genres;
 	private LocalDate releaseDate;
 	private Integer runtime;
+	private String backdropPath;
 
 	public MovieSummary toDomain() {
         return com.moviemux.kronusintegrationtool.adapter.repository.rest.mapper.CatalogResponseMapper.summary(this);
