@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 
 class DiscordMovieBridgeTest {
   private final MovieRepository movies = mock(MovieRepository.class);
+  private final com.moviemux.movie.adapter.repository.MovieNoteRepository notes =
+      mock(com.moviemux.movie.adapter.repository.MovieNoteRepository.class);
   private final com.moviemux.user.domain.repository.UserIdentityLookup identities =
       mock(com.moviemux.user.domain.repository.UserIdentityLookup.class);
   private final org.springframework.transaction.support.TransactionTemplate transactions =
@@ -40,7 +42,7 @@ class DiscordMovieBridgeTest {
     assertThat(
             new DiscordMovieBridge(
                     new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
-                        movies, identities, transactions))
+                        movies, notes, identities, transactions))
                 .find(id))
         .isEmpty();
     verify(movies).findById(id);
@@ -69,9 +71,9 @@ class DiscordMovieBridgeTest {
             webhook,
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
-                    movies, identities, transactions)))
+                    movies, notes, identities, transactions)))
         .execute(id);
-    verify(movies, times(2)).findById(id);
+    verify(movies, times(1)).findById(id);
     verify(movies).saveAndFlush(same(original));
     verify(movies, never()).saveAndFlush(same(replacement));
     assertThat(original.getMovieDiscord().getMessageId()).isEqualTo("remote-message");
@@ -80,7 +82,6 @@ class DiscordMovieBridgeTest {
     var order = inOrder(movies, webhook);
     order.verify(movies).findById(id);
     order.verify(webhook).send(any());
-    order.verify(movies).findById(id);
     order.verify(movies).saveAndFlush(same(original));
   }
 
@@ -98,7 +99,7 @@ class DiscordMovieBridgeTest {
                         webhook,
                         new DiscordMovieBridge(
                             new com.moviemux.movie.adapter.repository.postgres
-                                .MovieWebhookAccessAdapter(movies, identities, transactions)))
+                                .MovieWebhookAccessAdapter(movies, notes, identities, transactions)))
                     .execute(id))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("synthetic save failure");

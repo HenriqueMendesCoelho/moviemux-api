@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 class DiscordShortCircuitTest {
   private final UUID id = UUID.fromString("00000000-0000-0000-0000-000000000042");
   private final MovieRepository movies = mock(MovieRepository.class);
+  private final com.moviemux.movie.adapter.repository.MovieNoteRepository notes =
+      mock(com.moviemux.movie.adapter.repository.MovieNoteRepository.class);
   private DiscordRepositoryImpl webhook = new DiscordRepositoryImpl(null, false, false, "role");
 
   private org.springframework.transaction.support.TransactionTemplate transactions() {
@@ -55,6 +57,7 @@ class DiscordShortCircuitTest {
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
                     movies,
+                    notes,
                     mock(com.moviemux.user.domain.repository.UserIdentityLookup.class),
                     transactions())))
         .execute(id);
@@ -74,6 +77,7 @@ class DiscordShortCircuitTest {
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
                     movies,
+                    notes,
                     mock(com.moviemux.user.domain.repository.UserIdentityLookup.class),
                     transactions())))
         .execute(id);
@@ -90,6 +94,7 @@ class DiscordShortCircuitTest {
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
                     movies,
+                    notes,
                     mock(com.moviemux.user.domain.repository.UserIdentityLookup.class),
                     transactions())))
         .execute(id);
@@ -108,6 +113,7 @@ class DiscordShortCircuitTest {
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
                     movies,
+                    notes,
                     mock(com.moviemux.user.domain.repository.UserIdentityLookup.class),
                     transactions())))
         .execute(id);
@@ -126,6 +132,7 @@ class DiscordShortCircuitTest {
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
                     movies,
+                    notes,
                     mock(com.moviemux.user.domain.repository.UserIdentityLookup.class),
                     transactions())))
         .execute(id);
@@ -151,6 +158,7 @@ class DiscordShortCircuitTest {
             new DiscordMovieBridge(
                 new com.moviemux.movie.adapter.repository.postgres.MovieWebhookAccessAdapter(
                     movies,
+                    notes,
                     mock(com.moviemux.user.domain.repository.UserIdentityLookup.class),
                     transactions())))
         .execute(id);
