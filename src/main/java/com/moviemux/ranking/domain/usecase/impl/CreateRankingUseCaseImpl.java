@@ -22,9 +22,9 @@ public class CreateRankingUseCaseImpl implements CreateRankingUseCase {
     String normalized=normalize(name);
     if(visibility==null || admission==null) throw new InvalidRankingCreationException();
     var configured=quotas.find();
-    if(configured==null || configured.isEmpty() || configured.get().maxOwned()<1)
+    if(!actor.globalAdmin() && (configured==null || configured.isEmpty() || configured.get().maxOwned()<1))
       throw new RankingCreationUnavailableException();
-    var result=rankings.create(actor.userId(),normalized,visibility,admission,configured.get());
+    var result=rankings.create(actor.userId(),normalized,visibility,admission,configured == null ? null : configured.orElse(null));
     if(result==null || result.rankingId()==null || !normalized.equals(result.name())
         || result.visibility()!=visibility || result.admission()!=admission
         || result.capabilities()==null || !result.capabilities().equals(EnumSet.allOf(RankingCapability.class)))

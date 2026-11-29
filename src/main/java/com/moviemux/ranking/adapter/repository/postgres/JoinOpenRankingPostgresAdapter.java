@@ -34,6 +34,10 @@ public class JoinOpenRankingPostgresAdapter implements JoinOpenRanking {
         """, params, Boolean.class);
     if (!memberships.isEmpty()) return memberships.getFirst();
 
+    RankingParticipationQuota.lock(jdbc, actorId);
+    if (!RankingParticipationQuota.currentGlobalAdmin(jdbc, actorId))
+      RankingParticipationQuota.checkAvailable(jdbc, actorId);
+
     jdbc.update("""
         with created as (
           insert into ranking_membership(ranking_id,user_id,active,created_at)

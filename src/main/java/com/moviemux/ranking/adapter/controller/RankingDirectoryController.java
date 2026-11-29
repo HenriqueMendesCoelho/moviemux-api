@@ -61,7 +61,8 @@ public class RankingDirectoryController {
   private static RankingActor actor(UUID id, UserDetails principal) {
     if (id == null || principal == null) throw new RankingAccessDeniedException();
     return new RankingActor(id, principal.isEnabled() && principal.isAccountNonLocked()
-        && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
+        && principal.isAccountNonExpired() && principal.isCredentialsNonExpired(),
+        principal.getAuthorities().stream().anyMatch(authority -> "ROLE_ADM".equals(authority.getAuthority())));
   }
 
   public record SummaryResponse(UUID rankingId, @JsonInclude(JsonInclude.Include.ALWAYS) String name,

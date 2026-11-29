@@ -81,6 +81,7 @@ public class RankingInvitationCommandsPostgresAdapter implements RankingInvitati
     if (!rank.invitationMode() || invite.revoked() || !hasAuthority(invite.issuer(),rankingId,rank)
         || !lockEnabledAccounts(actor,invite.issuer()) || hasMembership(rankingId,actor,false)
         || !invite.equals(invitation(rankingId,inviteId,true))) throw missing();
+    RankingParticipationQuota.lock(jdbc, actor);
     var p = Map.of("rank", rankingId, "invite", inviteId, "actor", actor);
     // Database wall clock is evaluated after serialization. An expired invite cannot create membership.
     if (jdbc.update("""
@@ -89,6 +90,9 @@ public class RankingInvitationCommandsPostgresAdapter implements RankingInvitati
         where ranking_id=:rank and invite_id=:invite and consumed_at is null and revoked_at is null
           and expires_at>accepted.instant
         """, p) != 1) throw missing();
+    // A valid invitation is consumed in the same transaction; quota rejection rolls it back.
+    if (!RankingParticipationQuota.currentGlobalAdmin(jdbc, actor))
+      RankingParticipationQuota.checkAvailable(jdbc, actor);
     jdbc.update("""
         insert into ranking_membership(ranking_id,user_id,active,created_at)
         select ranking_id,invitee_user_id,true,consumed_at from ranking_invitation

@@ -15,6 +15,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(basePackages = "com.moviemux.ranking.adapter.controller")
 public class RankingPersistenceErrorAdvice {
+  @ExceptionHandler(com.moviemux.ranking.domain.exception.RankingMembershipLimitException.class)
+  public ResponseEntity<Map<String, String>> membershipLimitReached() {
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+        .body(Map.of("code", "ranking.membership_limit_reached"));
+  }
+
   @ExceptionHandler({DataAccessException.class, TransactionException.class})
   public ResponseEntity<Map<String, String>> operationFailed() {
     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).cacheControl(CacheControl.noStore())
