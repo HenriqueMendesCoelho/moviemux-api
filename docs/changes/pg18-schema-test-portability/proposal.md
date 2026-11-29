@@ -1,0 +1,2 @@
+# Preserve schema regression semantics on PostgreSQL 17 and 18
+PG18 adds NOT NULL entries to pg_constraint in addition to the existing column nullability representation. Normalize this duplicate representation in exact catalog comparisons, retaining all existing nullability checks via information_schema.columns and all non-NOT-NULL constraints by name and definition. No production migration or constraint changes.

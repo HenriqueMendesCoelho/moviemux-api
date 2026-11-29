@@ -249,6 +249,7 @@ class LegacyMovieEligibilityMigrationIT {
         select c.relname||':'||con.conname||':'||pg_get_constraintdef(con.oid)
         from pg_constraint con join pg_class c on c.oid=con.conrelid
         join pg_namespace n on n.oid=c.relnamespace where n.nspname=?
+        and con.contype <> 'n' -- nullability is compared in the column projection above (PG18 duplicates it)
         and c.relname in ('movie','movie_note','movie_discord') order by c.relname,con.conname
         """, String.class, schema));
     result.addAll(jdbc.queryForList("""

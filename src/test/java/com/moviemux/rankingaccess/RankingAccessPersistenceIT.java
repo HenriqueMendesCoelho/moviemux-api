@@ -318,12 +318,13 @@ class RankingAccessPersistenceIT {
     return new TreeSet<>(jdbc.queryForList("select table_name from information_schema.tables where table_schema=? and table_name<>'flyway_schema_history'", String.class, schema));
   }
   private Set<String> union(Set<String> first,Set<String> second) { var both=new TreeSet<>(first);both.addAll(second);return both; }
+  // PG18 also represents NOT NULL in pg_constraint; compare it once via information_schema.columns.
   private List<String> catalog(Set<String> tableNames) {
     String names=tableNames.stream().map(name -> "'"+name+"'").collect(java.util.stream.Collectors.joining(","));
     var result=new ArrayList<String>();
     for(String sql:List.of(
         "select table_name||':'||column_name||':'||data_type||':'||udt_name||':'||coalesce(character_maximum_length::text,'')||':'||is_nullable||':'||coalesce(column_default,'')||':'||is_identity||':'||coalesce(identity_generation,'') from information_schema.columns where table_schema=? and table_name in ("+names+") order by table_name,ordinal_position",
-        "select c.relname||':'||con.conname||':'||pg_get_constraintdef(con.oid) from pg_constraint con join pg_class c on c.oid=con.conrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname=? and c.relname in ("+names+") order by c.relname,con.conname",
+        "select c.relname||':'||con.conname||':'||pg_get_constraintdef(con.oid) from pg_constraint con join pg_class c on c.oid=con.conrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname=? and con.contype<>'n' and c.relname in ("+names+") order by c.relname,con.conname",
         "select tablename||':'||indexname||':'||indexdef from pg_indexes where schemaname=? and tablename in ("+names+") order by tablename,indexname")) result.addAll(jdbc.queryForList(sql,String.class,schema));
     return result;
   }

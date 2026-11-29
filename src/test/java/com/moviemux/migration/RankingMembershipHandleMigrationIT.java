@@ -67,6 +67,7 @@ class RankingMembershipHandleMigrationIT {
     var authors = rows("ranking_author_identity");
     var ledger = rows("legacy_ranking_migration");
     var oldConstraints = membershipConstraints();
+    var oldNullability=membershipNullability();
 
     var v16 = flyway("16");
     assertThat(v16.migrate().migrationsExecuted).isEqualTo(1);
@@ -74,6 +75,8 @@ class RankingMembershipHandleMigrationIT {
     assertThat(rows("ranking")).isEqualTo(rankingRows);
     assertThat(rows("ranking_membership_grant")).isEqualTo(grants);
     assertThat(rows("ranking_author_identity")).isEqualTo(authors);
+    assertThat(membershipNullability()).containsAll(oldNullability).hasSize(oldNullability.size()+1)
+        .contains("membership_id:NO");
     assertThat(membershipConstraints()).containsAll(oldConstraints).hasSize(oldConstraints.size() + 1)
         .anyMatch(value -> value.startsWith("ranking_membership_membership_id_uk:UNIQUE (membership_id)"));
     var handles = jdbc.queryForList("select membership_id from ranking_membership order by membership_id", UUID.class);
@@ -166,10 +169,18 @@ class RankingMembershipHandleMigrationIT {
     return jdbc.queryForList("select to_jsonb(t)::text from " + table + " t order by 1", String.class);
   }
 
+  // PG18 duplicates NOT NULL in pg_constraint. Keep a portable explicit nullability check.
+  private List<String> membershipNullability() {
+    return jdbc.queryForList("""
+        select column_name||':'||is_nullable from information_schema.columns
+        where table_schema=? and table_name='ranking_membership' order by column_name
+        """,String.class,schema);
+  }
+
   private List<String> membershipConstraints() {
     return jdbc.queryForList("""
         select conname||':'||pg_get_constraintdef(oid) from pg_constraint
-        where conrelid='ranking_membership'::regclass or confrelid='ranking_membership'::regclass
+        where contype<>'n' and (conrelid='ranking_membership'::regclass or confrelid='ranking_membership'::regclass)
         order by 1
         """, String.class);
   }
