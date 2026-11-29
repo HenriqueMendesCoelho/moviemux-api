@@ -97,7 +97,7 @@ Required environment variables (use a protected local env file, never commit it)
 - `MOVIEMUX_CUTOVER_PLAN` (exact single-line reviewed JSON emitted by preview; required only for apply)
 
 Commands use the exact same binding and credentials throughout. The wrapper
-checks target database/schema/effective and login role, exact successful V1–V21
+checks target database/schema/effective and login role, exact successful V1–V22
 Flyway history, and explicit operator/runtime separation before fencing or applying.
 The primitive additionally validates each runtime login's effective privileges.
 
@@ -135,3 +135,5 @@ destination rather than overwriting it. It makes no provider requests. Do not ru
 again after disconnecting or rotating unless deliberately authorized to re-adopt the
 old destination in a new maintenance window. Collections without a configured
 integration never fall back to the instance webhook.
+
+For contextual delivery, set `MOVIEMUX_COLLECTION_DISCORD_ENABLED=true` on the runtime only after the migration and explicit import. The runtime property is disabled by default. Each outbound creation persists a reservation before dispatch; if the process dies or a response is uncertain, it will not blindly recreate a message. Inspect the pending reservation with operator-only database access and reconcile the destination before any deliberate reset. Ordinary edits never clear an uncertain creation reservation; rotating or disconnecting a provider retires the revision. Transferring collection ownership disconnects integrations so the new owner must configure the intended destination.

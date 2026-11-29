@@ -19,6 +19,7 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
     this.jdbc=jdbc;this.tx=tx;this.transport=transport;this.key=key;
   }
   private record Work(UUID ranking,UUID revision,UUID round) {}
+  private record Reserved(boolean ready,UUID claim) {}
   private record Pending(byte[] encrypted,long generation,int attempts,String message) {}
   private record Round(String title,long number,boolean revealed,boolean removed) {}
   private record Score(String name,int score) {}
@@ -31,19 +32,46 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
     catch (IllegalStateException unavailable) { return; }
     var work=jdbc.query("""
         select ranking_id,revision,round_id from collection_integration_refresh
-        where provider='DISCORD' and attempts<8 and due_at<=clock_timestamp()
+        where provider='DISCORD' and attempts<8 and creation_claim is null and due_at<=clock_timestamp()
         order by due_at,ranking_id,round_id limit 8
         """,(rs,n)->new Work(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class)));
     for (var candidate:work) {
       if (Thread.currentThread().isInterrupted()) return;
-      try { tx.executeWithoutResult(status->dispatch(candidate,secret)); }
+      try {
+        // Commit the creation reservation before the network call. A crash or unknown response
+        // intentionally leaves it terminal for that revision, not silently eligible for another POST.
+        Reserved reserved=tx.execute(status->reserve(candidate));
+        if (reserved!=null&&reserved.ready()) tx.executeWithoutResult(status->dispatch(candidate,secret,reserved.claim()));
+      }
       catch (RuntimeException failure) {
         // No provider exception, request URI, payload or credential is logged here.
       }
     }
   }
 
-  private void dispatch(Work w,CollectionIntegrationSecret secret) {
+  private Reserved reserve(Work w) {
+    if (!"ACTIVE".equals(jdbc.queryForObject("select lock_legacy_board_phase()",String.class)))
+      return new Reserved(false,null);
+    if (jdbc.query("select id from ranking where id=? for update",(rs,n)->rs.getObject(1,UUID.class),w.ranking()).isEmpty())
+      return new Reserved(false,null);
+    var found=jdbc.query("""
+        select m.remote_message_id is not null from collection_integration_refresh q
+        left join collection_integration_message m on m.ranking_id=q.ranking_id and m.provider=q.provider
+          and m.revision=q.revision and m.round_id=q.round_id
+        where q.ranking_id=? and q.provider='DISCORD' and q.revision=? and q.round_id=?
+          and q.creation_claim is null and q.attempts<8 and q.due_at<=clock_timestamp() for update of q
+        """,(rs,n)->rs.getBoolean(1),w.ranking(),w.revision(),w.round());
+    if (found.isEmpty()) return new Reserved(false,null);
+    if (found.getFirst()) return new Reserved(true,null);
+    UUID claim=UUID.randomUUID();
+    jdbc.update("""
+        update collection_integration_refresh set creation_claim=?
+        where ranking_id=? and provider='DISCORD' and revision=? and round_id=?
+        """,claim,w.ranking(),w.revision(),w.round());
+    return new Reserved(true,claim);
+  }
+
+  private void dispatch(Work w,CollectionIntegrationSecret secret,UUID claim) {
     if (!"ACTIVE".equals(jdbc.queryForObject("select lock_legacy_board_phase()",String.class))) return;
     // Match owner mutation lock order; a concurrent rotation cannot send through the retired revision afterward.
     var owner=jdbc.query("select archived_at is not null from ranking where id=? for update",
@@ -56,9 +84,10 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
         left join collection_integration_message m on m.ranking_id=q.ranking_id and m.provider=q.provider
           and m.revision=q.revision and m.round_id=q.round_id
         where q.ranking_id=? and q.provider='DISCORD' and q.revision=? and q.round_id=?
-          and q.attempts<8 and q.due_at<=clock_timestamp() for update of q,i
+          and q.attempts<8 and q.due_at<=clock_timestamp()
+          and q.creation_claim is not distinct from cast(? as uuid) for update of q,i
         """,(rs,n)->new Pending(rs.getBytes(1),rs.getLong(2),rs.getInt(3),rs.getString(4)),
-        w.ranking(),w.revision(),w.round());
+        w.ranking(),w.revision(),w.round(),claim);
     if (rows.isEmpty()) return;
     Pending pending=rows.getFirst();
     if (owner.getFirst()) { finish(w,pending);return; }
@@ -93,9 +122,11 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
     } else {
       int attempts=delivered.outcome()==CollectionDiscordTransport.Outcome.TERMINAL?8:pending.attempts()+1;
       jdbc.update("""
-          update collection_integration_refresh set attempts=?,due_at=clock_timestamp()+?*interval '1 second'
+          update collection_integration_refresh set attempts=?,due_at=clock_timestamp()+?*interval '1 second',
+            creation_claim=cast(? as uuid)
           where ranking_id=? and provider='DISCORD' and revision=? and round_id=? and generation=?
-          """,attempts,Math.min(1800,30*(1<<Math.min(attempts,6))),w.ranking(),w.revision(),w.round(),pending.generation());
+          """,attempts,Math.min(1800,30*(1<<Math.min(attempts,6))),
+          delivered.outcome()==CollectionDiscordTransport.Outcome.TERMINAL?claim:null,w.ranking(),w.revision(),w.round(),pending.generation());
     }
   }
   private void finish(Work w,Pending pending) {
