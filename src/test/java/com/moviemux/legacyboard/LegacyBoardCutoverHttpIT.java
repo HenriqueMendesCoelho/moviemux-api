@@ -118,6 +118,7 @@ class LegacyBoardCutoverHttpIT {
         values (?,now(),'Synthetic','Synthetic','Synthetic','Synthetic',false,?,90)
         """,movie,owner.id());
     jdbc.update("insert into movie_note(movie_id,user_id,created_at,note) values (?,?,now(),8)",movie,member.id());
+    jdbc.update("insert into movie_discord(movie_id,message_id) values (?,?)",movie,"123456789012345678");
     assertThat(call("GET","/movie/"+movie,member.token(),null).statusCode()).isEqualTo(200);
     var baselineGenre=call("GET","/movie/genres",member.token(),null).statusCode();
     var baselineWishlist=call("GET","/user/wishlist",member.token(),null).statusCode();
@@ -154,6 +155,19 @@ class LegacyBoardCutoverHttpIT {
     operatorEnv.put("MOVIEMUX_CUTOVER_PLAN",plan);
     assertThat(JSON.readTree(operatorCommand("apply",operatorEnv)).path("alreadyApplied").asBoolean()).isFalse();
     assertThat(JSON.readTree(operatorCommand("status",operatorEnv)).path("phase").asText()).isEqualTo("ACTIVE");
+    operatorEnv.put("MOVIEMUX_COLLECTION_INTEGRATION_KEY",java.util.Base64.getEncoder().encodeToString(new byte[32]));
+    operatorEnv.put("DISCORD_WEBHOOK_URL","https://discord.com/api/webhooks/123456789012345678/synthetic_token_not_a_real_secret");
+    var wrongCollection=new HashMap<>(operatorEnv);
+    wrongCollection.put("MOVIEMUX_CUTOVER_COLLECTION_ID",UUID.randomUUID().toString());
+    assertThatThrownBy(()->operatorCommand("import-discord",wrongCollection)).hasMessage("cutover.discord_binding_mismatch");
+    assertThat(JSON.readTree(operatorCommand("import-discord",operatorEnv)).path("messages").asInt()).isEqualTo(1);
+    assertThatThrownBy(()->operatorCommand("import-discord",operatorEnv)).hasMessage("cutover.discord_already_configured");
+    assertThat(jdbc.queryForObject("select remote_message_id from collection_integration_message where ranking_id=?",String.class,ranking))
+        .isEqualTo("123456789012345678");
+    var integrations=call("GET","/movies/collections/"+ranking+"/integrations",owner.token(),null);
+    assertThat(integrations.statusCode()).isEqualTo(200);
+    assertThat(integrations.body()).contains("DISCORD","true").doesNotContain("synthetic_token");
+    assertCode(call("GET","/movies/collections/"+ranking+"/integrations",member.token(),null),404,"ranking.not_found");
     assertCode(call("GET","/movie/"+movie,member.token(),null),410,"movie.legacy_board_retired");
     assertCode(call("PATCH","/movie/note/"+movie+"/update",member.token(),noteBody),410,"movie.legacy_board_retired");
     assertThat(call("GET","/movie/genres",member.token(),null).statusCode()).isEqualTo(baselineGenre);

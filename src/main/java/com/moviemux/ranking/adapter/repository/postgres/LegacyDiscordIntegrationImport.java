@@ -39,9 +39,9 @@ final class LegacyDiscordIntegrationImport {
           collection,revision,encrypted);
       return jdbc.update("""
           insert into collection_integration_message(ranking_id,provider,revision,round_id,remote_message_id)
-          select m.ranking_id,'DISCORD',?,m.round_id,d.message_id
+          select m.ranking_id,'DISCORD',?,m.live_round_id,d.message_id
           from legacy_ranking_movie_map m join movie_discord d on d.movie_id=m.legacy_movie_id
-          where m.ranking_id=? and d.message_id is not null
+          where m.ranking_id=? and m.purged_at is null and d.message_id is not null
           """,revision,collection);
     });
   }
