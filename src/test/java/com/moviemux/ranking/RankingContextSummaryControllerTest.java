@@ -63,13 +63,23 @@ class RankingContextSummaryControllerTest {
         .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(content().json("""
             {"ranking_id":"12345678-1234-1234-1234-123456789abc","name":null,
-            "visibility":"PRIVATE","admission":"INVITATION","capabilities":["READ"],"can_share_open_link":false}
+            "visibility":"PRIVATE","admission":"INVITATION","capabilities":["READ"],"can_share_open_link":false,"can_manage_settings":false,"can_leave":false}
             """, true)).andReturn().getResponse();
     var directoryItem = mapper.readTree(listing).path("items").get(0);
     var context = (com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(response.getContentAsString());
     assertThat(context.remove("can_share_open_link").isBoolean()).isTrue();
+    assertThat(context.remove("can_manage_settings").isBoolean()).isTrue();
+    assertThat(context.remove("can_leave").isBoolean()).isTrue();
     assertThat(directoryItem.has("can_share_open_link")).isFalse();
-    assertThat(context).isEqualTo(directoryItem);
+    var enriched = (com.fasterxml.jackson.databind.node.ObjectNode) directoryItem;
+    assertThat(enriched.remove("movie_count").isNumber()).isTrue();
+    assertThat(enriched.remove("member_count").isNumber()).isTrue();
+    assertThat(enriched.remove("owned").isBoolean()).isTrue();
+    assertThat(enriched.remove("archived").isBoolean()).isTrue();
+    assertThat(enriched.remove("cover_images").isArray()).isTrue();
+    assertThat(enriched.remove("last_activity_at").isNull()).isTrue();
+    assertThat(enriched.remove("created_at").isNull()).isTrue();
+    assertThat(context).isEqualTo(enriched);
     verify(summaries).find(ACCOUNT, RANK);
     verifyNoMoreInteractions(summaries);
   }

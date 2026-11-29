@@ -1,0 +1,2 @@
+# Enrich collection directory
+Include active film count, active participant count, caller ownership and archive status, up to four newest distinct nonempty poster paths and creation time and last visible entry/revealed rating activity with each authorized directory result. Preserve UUID cursor and existing fields; no hidden rating metadata. Card data is computed alongside paginated authorized rows.

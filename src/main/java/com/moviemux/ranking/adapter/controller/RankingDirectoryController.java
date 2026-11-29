@@ -6,6 +6,7 @@ import com.moviemux.ranking.domain.exception.*;
 import com.moviemux.ranking.domain.model.*;
 import com.moviemux.ranking.domain.usecase.CreateRankingUseCase;
 import com.moviemux.ranking.domain.usecase.ListRankingSummariesUseCase;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,9 +67,12 @@ public class RankingDirectoryController {
   }
 
   public record SummaryResponse(UUID rankingId, @JsonInclude(JsonInclude.Include.ALWAYS) String name,
-      RankingVisibility visibility, RankingAdmission admission, Set<RankingCapability> capabilities) {
+      RankingVisibility visibility, RankingAdmission admission, Set<RankingCapability> capabilities,
+      boolean owned, boolean archived, long movieCount, long memberCount, List<String> coverImages,
+      @JsonInclude(JsonInclude.Include.ALWAYS) OffsetDateTime lastActivityAt, @JsonInclude(JsonInclude.Include.ALWAYS) OffsetDateTime createdAt) {
     static SummaryResponse from(RankingSummary item) {
-      return new SummaryResponse(item.rankingId(), item.name(), item.visibility(), item.admission(), item.capabilities());
+      return new SummaryResponse(item.rankingId(), item.name(), item.visibility(), item.admission(), item.capabilities(), item.owned(), item.archived(),
+          item.movieCount(), item.memberCount(), item.coverImages(), item.lastActivityAt(), item.createdAt());
     }
   }
 

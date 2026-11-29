@@ -56,7 +56,7 @@ public class CurrentRankingSummaryPostgresAdapter implements CurrentRankingSumma
       }
       // Never treat complete grants as ownership. The query requires live account and membership state.
       var summary=new RankingSummary(id,name,visibility,admission,capabilities);
-      return Optional.of(new RankingContextSummary(summary,owned && !archived && admission==RankingAdmission.OPEN));
+      return Optional.of(new RankingContextSummary(summary,owned && !archived && admission==RankingAdmission.OPEN,owned && !archived,!owned));
     });
   }
 }

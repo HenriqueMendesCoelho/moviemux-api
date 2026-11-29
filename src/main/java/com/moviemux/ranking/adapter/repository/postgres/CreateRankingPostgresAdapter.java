@@ -44,16 +44,16 @@ public class CreateRankingPostgresAdapter implements CreateRanking {
     }
 
     UUID id = UUID.randomUUID();
-    jdbc.update("""
+    var createdAt = jdbc.queryForObject("""
         with created as (
           insert into ranking(id,owner_user_id,name,visibility,admission,created_at)
           values (:id,:actor,:name,:visibility,:admission,clock_timestamp())
           returning id,owner_user_id,created_at
         )
         insert into ranking_membership(ranking_id,user_id,active,created_at)
-        select id,owner_user_id,true,created_at from created
+        select id,owner_user_id,true,created_at from created returning created_at
         """, Map.of("id", id, "actor", actor, "name", name,
-        "visibility", visibility.name(), "admission", admission.name()));
-    return new RankingSummary(id, name, visibility, admission, EnumSet.allOf(RankingCapability.class));
+        "visibility", visibility.name(), "admission", admission.name()), java.time.OffsetDateTime.class);
+    return new RankingSummary(id, name, visibility, admission, EnumSet.allOf(RankingCapability.class), true, false, 0, 1, java.util.List.of(), createdAt, createdAt);
   }
 }

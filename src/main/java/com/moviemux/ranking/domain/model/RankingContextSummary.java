@@ -1,4 +1,6 @@
 package com.moviemux.ranking.domain.model;
 
-/** Private contextual summary with explicit proof of current owner-only OPEN sharing eligibility. */
-public record RankingContextSummary(RankingSummary summary, boolean canShareOpenLink) {}
+/** Private current-account context; directory and public projections never expose action proofs. */
+public record RankingContextSummary(RankingSummary summary, boolean canShareOpenLink, boolean canManageSettings, boolean canLeave) {
+  public RankingContextSummary(RankingSummary summary,boolean canShareOpenLink){this(summary,canShareOpenLink,false,false);}
+}

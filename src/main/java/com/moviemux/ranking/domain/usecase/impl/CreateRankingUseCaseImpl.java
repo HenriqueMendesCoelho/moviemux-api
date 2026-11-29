@@ -32,24 +32,7 @@ public class CreateRankingUseCaseImpl implements CreateRankingUseCase {
     return result;
   }
   private String normalize(String name) {
-    if(name==null) throw new InvalidRankingCreationException();
-    for(int i=0;i<name.length();i++) {
-      char c=name.charAt(i);
-      if(Character.isISOControl(c)) throw new InvalidRankingCreationException();
-      if(Character.isHighSurrogate(c)) {
-        if(i+1>=name.length() || !Character.isLowSurrogate(name.charAt(++i)))
-          throw new InvalidRankingCreationException();
-      } else if(Character.isLowSurrogate(c)) throw new InvalidRankingCreationException();
-    }
-    int start=0,end=name.length();
-    while(start<end && whitespace(name.codePointAt(start))) start+=Character.charCount(name.codePointAt(start));
-    while(end>start && whitespace(name.codePointBefore(end))) end-=Character.charCount(name.codePointBefore(end));
-    String value=name.substring(start,end);
-    int length=value.codePointCount(0,value.length());
-    if(length<1 || length>120) throw new InvalidRankingCreationException();
-    return value;
-  }
-  private boolean whitespace(int codepoint) {
-    return Character.isWhitespace(codepoint) || Character.isSpaceChar(codepoint);
+    try { return RankingNames.normalize(name); }
+    catch (IllegalArgumentException invalid) { throw new InvalidRankingCreationException(); }
   }
 }

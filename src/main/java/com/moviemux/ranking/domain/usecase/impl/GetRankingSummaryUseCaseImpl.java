@@ -33,7 +33,7 @@ public class GetRankingSummaryUseCaseImpl implements GetRankingSummaryUseCase {
         || summary.capabilities() == null || !summary.capabilities().contains(RankingCapability.READ))
       throw new RankingAccessDeniedException();
     if (context.canShareOpenLink() && summary.admission() != RankingAdmission.OPEN)
-      return new RankingContextSummary(summary, false);
+      return new RankingContextSummary(summary, false,context.canManageSettings(),context.canLeave());
     return context;
   }
 }

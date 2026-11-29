@@ -41,12 +41,14 @@ public class RankingContextSummaryController {
     var summary = result.summary();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
         .body(new ContextResponse(summary.rankingId(), summary.name(), summary.visibility(),
-            summary.admission(), summary.capabilities(), result.canShareOpenLink()));
+            summary.admission(), summary.capabilities(), result.canShareOpenLink(), result.canManageSettings(), result.canLeave()));
   }
 
   public record ContextResponse(UUID rankingId, @JsonInclude(JsonInclude.Include.ALWAYS) String name,
       RankingVisibility visibility, RankingAdmission admission, Set<RankingCapability> capabilities,
-      @JsonInclude(JsonInclude.Include.ALWAYS) boolean canShareOpenLink) {}
+      @JsonInclude(JsonInclude.Include.ALWAYS) boolean canShareOpenLink,
+      @JsonInclude(JsonInclude.Include.ALWAYS) boolean canManageSettings,
+      @JsonInclude(JsonInclude.Include.ALWAYS) boolean canLeave) {}
 
   @ExceptionHandler(RankingAccessDeniedException.class)
   public ResponseEntity<Map<String, String>> notFound() {
