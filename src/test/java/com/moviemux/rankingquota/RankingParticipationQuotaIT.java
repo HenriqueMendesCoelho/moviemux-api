@@ -118,7 +118,7 @@ class RankingParticipationQuotaIT {
     UUID invited = create(owner, RankingAdmission.INVITATION, null), invite = UUID.randomUUID();
     jdbc.update("""
         insert into ranking_invitation(invite_id,ranking_id,invited_by_user_id,invitee_user_id,issued_at,expires_at)
-        values (?,?,?,?,clock_timestamp(),clock_timestamp()+interval '1 hour')
+        values (?,?,?,?,statement_timestamp(),statement_timestamp()+interval '168 hours')
         """, invite, invited, owner, member);
     assertThatThrownBy(() -> tx.executeWithoutResult(status -> invitations.accept(member, invited, invite)))
         .isInstanceOf(RankingMembershipLimitException.class);

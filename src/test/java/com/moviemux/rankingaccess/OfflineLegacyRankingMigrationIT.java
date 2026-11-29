@@ -174,15 +174,26 @@ class OfflineLegacyRankingMigrationIT {
     assertThat(migration.apply(plan, true).alreadyApplied()).isFalse();
   }
 
-  @Test void offlinePrimitiveHasNoSpringStereotypeOrProductionCaller() throws Exception {
+  @Test void offlinePrimitiveHasNoSpringStereotypeAndOnlyExplicitOperatorCaller() throws Exception {
     assertThat(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(
         OfflineLegacyRankingMigration.class, org.springframework.stereotype.Component.class)).isFalse();
+    assertThat(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(
+        com.moviemux.ranking.adapter.repository.postgres.LegacyCutoverCli.class,
+        org.springframework.stereotype.Component.class)).isFalse();
     try (var files = Files.walk(Path.of("src/main/java"))) {
       var callers = files.filter(p -> p.toString().endsWith(".java"))
           .filter(p -> !p.getFileName().toString().equals("OfflineLegacyRankingMigration.java"))
           .filter(p -> { try { return Files.readString(p).contains("OfflineLegacyRankingMigration"); }
                          catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); } }).toList();
-      assertThat(callers).isEmpty();
+      assertThat(callers).containsExactly(Path.of(
+          "src/main/java/com/moviemux/ranking/adapter/repository/postgres/LegacyCutoverCli.java"));
+    }
+    try (var files = Files.walk(Path.of("src/main/java"))) {
+      var operatorCallers = files.filter(p -> p.toString().endsWith(".java"))
+          .filter(p -> !p.getFileName().toString().equals("LegacyCutoverCli.java"))
+          .filter(p -> { try { return Files.readString(p).contains("LegacyCutoverCli"); }
+                         catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); } }).toList();
+      assertThat(operatorCallers).isEmpty();
     }
   }
 
