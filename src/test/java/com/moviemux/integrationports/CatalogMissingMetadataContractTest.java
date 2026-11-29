@@ -37,4 +37,3 @@ class CatalogMissingMetadataContractTest {
       assertThat(CatalogResponseMapper.summary(MovieSummaryResponseDto.builder().backdropPath(invalid).build()).getBackdropPath()).isNull();
   }
 }
-
