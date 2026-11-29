@@ -472,7 +472,11 @@ class RankingAccessListHttpIT {
     var created = JSON.readTree(responses.stream().filter(r -> r.statusCode() == 201).findFirst().orElseThrow().body());
     var conflict = JSON.readTree(responses.stream().filter(r -> r.statusCode() == 409).findFirst().orElseThrow().body());
     assertThat(conflict.required("code").asText()).isEqualTo("ranking.creation_limit_reached");
-    assertThat(fields(created)).containsExactlyInAnyOrder("ranking_id", "name", "visibility", "admission", "capabilities");
+    assertThat(fields(created)).containsExactlyInAnyOrder("ranking_id", "name", "visibility", "admission", "capabilities",
+        "owned","archived","movie_count","member_count","cover_images","last_activity_at","created_at");
+    assertThat(created.path("owned").asBoolean()).isTrue();
+    assertThat(created.path("movie_count").asInt()).isZero();
+    assertThat(created.path("member_count").asInt()).isEqualTo(1);
     assertThat(created.required("name").asText()).isEqualTo("Cinema com amigos");
     assertThat(created.required("capabilities").size()).isEqualTo(RankingCapability.values().length);
     UUID id = UUID.fromString(created.required("ranking_id").asText());
@@ -540,9 +544,19 @@ class RankingAccessListHttpIT {
     assertThat(detail.status()).isEqualTo(200);
     var common=(com.fasterxml.jackson.databind.node.ObjectNode)detail.body().deepCopy();
     var proof=common.remove("can_share_open_link");
+    assertThat(common.remove("can_manage_settings").asBoolean()).isFalse();
+    assertThat(common.remove("can_leave").asBoolean()).isTrue();
     assertThat(proof.isBoolean()).isTrue();
     assertThat(proof.asBoolean()).isFalse();
-    assertThat(common).isEqualTo(request("/rankings", member.token(), Map.of()).body().required("items").get(0));
+    var directoryItem=(com.fasterxml.jackson.databind.node.ObjectNode)request("/rankings", member.token(), Map.of()).body().required("items").get(0);
+    assertThat(directoryItem.remove("owned").asBoolean()).isFalse();
+    assertThat(directoryItem.remove("archived").asBoolean()).isFalse();
+    assertThat(directoryItem.remove("movie_count").asInt()).isZero();
+    assertThat(directoryItem.remove("member_count").asInt()).isEqualTo(2);
+    assertThat(directoryItem.remove("cover_images").isArray()).isTrue();
+    assertThat(directoryItem.remove("last_activity_at").isTextual()).isTrue();
+    assertThat(directoryItem.remove("created_at").isTextual()).isTrue();
+    assertThat(common).isEqualTo(directoryItem);
     assertThat(detail.body().required("name").isNull()).isTrue();
     jdbc.update("update ranking set name='Artes e filmes',archived_at=now() where id=?", rank);
     detail = request(endpoint, member.token(), Map.of());
@@ -573,9 +587,11 @@ class RankingAccessListHttpIT {
     assertThat(eligible.status()).isEqualTo(200);
     assertThat(eligible.headers().firstValue("Cache-Control")).hasValue("no-store");
     assertThat(fields(eligible.body())).containsExactlyInAnyOrder("ranking_id","name","visibility","admission",
-        "capabilities","can_share_open_link");
+        "capabilities","can_share_open_link","can_manage_settings","can_leave");
     assertThat(eligible.body().required("can_share_open_link").isBoolean()).isTrue();
     assertThat(eligible.body().required("can_share_open_link").asBoolean()).isTrue();
+    assertThat(eligible.body().required("can_manage_settings").asBoolean()).isTrue();
+    assertThat(eligible.body().required("can_leave").asBoolean()).isFalse();
 
     var delegatedScope=request(path,delegated.token(),Map.of());
     assertThat(delegatedScope.body().required("capabilities").size()).isEqualTo(RankingCapability.values().length);
@@ -802,9 +818,9 @@ class RankingAccessListHttpIT {
     assertThat(searched.body().at("/has_more").asBoolean()).isFalse();
     assertThat(searched.body().required("items")).hasSize(2);
     assertThat(searched.body().at("/items/0")).isEqualTo(JSON.createObjectNode().put("movie_id", manual.toString())
-        .put("title", "A catálogo").put("release_date", "2001-03-04"));
+        .put("title", "A catálogo").put("release_date", "2001-03-04").putNull("poster_path").put("already_added",false).putNull("entry_id"));
     assertThat(searched.body().at("/items/1")).isEqualTo(JSON.createObjectNode().put("movie_id", contextOnly.toString())
-        .put("title", "B original catalog").putNull("release_date"));
+        .put("title", "B original catalog").putNull("release_date").putNull("poster_path").put("already_added",false).putNull("entry_id"));
     var english = rankingJsonAction(contributor, "POST", path, catalogSearchBody("IGNORED xyz", 1, "en-US"));
     assertThat(english.status()).isEqualTo(200);
     assertThat(english.body().at("/items/0/title").asText()).isEqualTo("C ignored XYZ");
@@ -903,7 +919,10 @@ class RankingAccessListHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from movie where id=? and tmdb_id is null", Integer.class, manual)).isEqualTo(1);
     assertThat(jdbc.queryForObject("select count(*) from ranking_movie_round", Integer.class)).isEqualTo(2);
     assertThat(jdbc.queryForObject("select count(*) from ranking_movie_rating", Integer.class)).isZero();
-    assertSameNoStoreResponse(rankingJsonAction(contributor, "POST", canonical, valid), candidate, 200);
+    var attached=rankingJsonAction(contributor,"POST",canonical,valid);
+    assertThat(attached.status()).isEqualTo(200);
+    assertThat(attached.body().at("/items/0/already_added").asBoolean()).isTrue();
+    assertThat(attached.body().at("/items/0/entry_id").asText()).isEqualTo(first.body().required("entry_id").asText());
     assertThat(TMDB_CALLS.get()).isZero();
     assertThat(PICKER_CALLS.get()).isZero();
   }
