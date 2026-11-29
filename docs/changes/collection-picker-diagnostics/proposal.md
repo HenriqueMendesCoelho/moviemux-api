@@ -1,0 +1,2 @@
+# Improve catalog picker and integration diagnostics
+Return the canonical poster and the active relationship ID only in the exact collection used to authorize the catalog picker. Preserve existing global catalog search, page and language behavior. Owners may request redacted Discord diagnostics without performing a provider call: configured, dispatch enabled, queued/exhausted/reserved counts only for revealed rounds. Never expose webhook credential, remote message IDs, hidden-round event timing or cross-collection data.

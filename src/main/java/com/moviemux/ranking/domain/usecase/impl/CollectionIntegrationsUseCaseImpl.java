@@ -16,6 +16,9 @@ public class CollectionIntegrationsUseCaseImpl implements CollectionIntegrations
     if (actor == null || !actor.accountEnabled() || ranking == null) throw new RankingAccessDeniedException();
     return actor.userId();
   }
+  public CollectionIntegrationDiagnostics diagnostics(RankingActor actor,UUID ranking){
+    return commands.diagnostics(ranking,currentActor(actor,ranking));
+  }
   public CollectionIntegrationStatus status(RankingActor actor, UUID ranking) {
     return commands.status(ranking, currentActor(actor, ranking));
   }

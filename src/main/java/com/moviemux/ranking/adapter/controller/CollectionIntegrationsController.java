@@ -25,6 +25,11 @@ public class CollectionIntegrationsController {
         .body(List.of(useCase.status(actor(id,principal),rankingId)));
   }
 
+  @GetMapping("/{rankingId}/integrations/discord/diagnostics")
+  public ResponseEntity<CollectionIntegrationDiagnostics> diagnostics(@PathVariable UUID rankingId,
+      @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal){
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(useCase.diagnostics(actor(id,principal),rankingId));
+  }
   @PutMapping("/{rankingId}/integrations/discord")
   public ResponseEntity<CollectionIntegrationStatus> configure(@PathVariable UUID rankingId,
       @RequestBody DiscordConfiguration body,
