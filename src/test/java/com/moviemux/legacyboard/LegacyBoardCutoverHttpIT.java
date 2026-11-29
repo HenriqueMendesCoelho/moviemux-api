@@ -52,6 +52,9 @@ class LegacyBoardCutoverHttpIT {
   private static final AtomicInteger OUTBOUND=new AtomicInteger();
   @LocalServerPort private int port;
   @Autowired private JWTUtil jwt;
+  @Autowired private com.moviemux.ranking.domain.port.DispatchCollectionIntegrationRefresh refresh;
+  @org.springframework.test.context.bean.override.mockito.MockitoBean
+  private com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport discord;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
       .followRedirects(HttpClient.Redirect.NEVER).build();
 
@@ -88,6 +91,7 @@ class LegacyBoardCutoverHttpIT {
     props.add("spring.flyway.default-schema",()->SCHEMA);
     props.add("spring.flyway.schemas",()->SCHEMA);
     props.add("scheduling.enabled",()->false);
+    props.add("MOVIEMUX_COLLECTION_INTEGRATION_KEY",()->java.util.Base64.getEncoder().encodeToString(new byte[32]));
     props.add("send.mail",()->false);
     // Both old Discord handlers would dispatch if code accidentally crossed the gate.
     props.add("discord.webhook.execute",()->true);
@@ -186,6 +190,71 @@ class LegacyBoardCutoverHttpIT {
     assertCode(call("GET",link,member.token(),null),404,"ranking.not_found");
     assertThat(jdbc.queryForObject("select revealed from ranking_movie_round where ranking_id=?",Boolean.class,ranking)).isFalse();
     assertThat(jdbc.queryForObject("select score from ranking_movie_rating where ranking_id=?",Integer.class,ranking)).isEqualTo(8);
+    // The existing message is updated in place; concealed scores never enter the provider payload.
+    var sent = new java.util.ArrayList<Map<String,Object>>();
+    var messageIds = new java.util.ArrayList<String>();
+    var destinations = new java.util.ArrayList<String>();
+    org.mockito.Mockito.when(discord.deliver(org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.nullable(String.class),org.mockito.ArgumentMatchers.anyMap()))
+        .thenAnswer(invocation -> {
+          destinations.add(invocation.getArgument(0,URI.class).getRawPath().split("/")[3]);
+          String message=invocation.getArgument(1);
+          messageIds.add(message);
+          sent.add(invocation.getArgument(2));
+          return new com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport.Delivery(
+              com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport.Outcome.SUCCESS,
+              message == null ? "987654321098765432" : message);
+        });
+    UUID round=jdbc.queryForObject("select live_round_id from legacy_ranking_movie_map where legacy_movie_id=?",UUID.class,movie);
+    jdbc.update("update ranking_movie_rating set score=9 where ranking_id=? and round_id=?",ranking,round);
+    assertThat(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=?",Long.class,ranking)).isEqualTo(1L);
+    refresh.dispatchBatch();
+    assertThat(messageIds).containsExactly("123456789012345678");
+    assertThat(JSON.writeValueAsString(sent.getFirst())).doesNotContain("Rating:", "\"name\":\"Synthetic\"");
+    jdbc.update("update ranking_movie_round set revealed=true where ranking_id=? and round_id=?",ranking,round);
+    refresh.dispatchBatch();
+    assertThat(messageIds).containsExactly("123456789012345678","123456789012345678");
+    assertThat(JSON.writeValueAsString(sent.getLast())).contains("Rating: 9.0","Synthetic");
+    jdbc.update("update ranking_movie_rating set score=7 where ranking_id=? and round_id=?",ranking,round);
+    refresh.dispatchBatch();
+    assertThat(JSON.writeValueAsString(sent.getLast())).contains("Rating: 7.0").doesNotContain("Rating: 9.0");
+    jdbc.update("delete from ranking_movie_rating where ranking_id=? and round_id=?",ranking,round);
+    refresh.dispatchBatch();
+    assertThat(JSON.writeValueAsString(sent.getLast())).doesNotContain("Rating:", "\"name\":\"Synthetic\"");
+    assertThat(messageIds).containsOnly("123456789012345678");
+    assertThat(jdbc.queryForObject("select note from movie_note where movie_id=?",Integer.class,movie)).isEqualTo(8);
+    assertThat(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=?",Long.class,ranking)).isZero();
+
+    // Independent scope for the same canonical movie. A terminal creation is never re-posted by a later mutation.
+    UUID other=UUID.randomUUID(),otherEntry=UUID.randomUUID(),otherRound=UUID.randomUUID();
+    try(var connection=jdbc.getDataSource().getConnection()){
+      connection.setAutoCommit(false);
+      try(var sql=connection.prepareStatement("insert into ranking(id,owner_user_id,name,visibility,admission,created_at) values (?,?,'Other','PRIVATE','INVITATION',now())")){
+        sql.setObject(1,other);sql.setObject(2,owner.id());sql.executeUpdate();
+      }
+      try(var sql=connection.prepareStatement("insert into ranking_membership(ranking_id,user_id,active,created_at) values (?,?,true,now())")){
+        sql.setObject(1,other);sql.setObject(2,owner.id());sql.executeUpdate();
+      }
+      connection.commit();
+    }
+    String otherWebhook=JSON.createObjectNode().put("webhookUrl","https://discord.com/api/webhooks/987654321098765432/synthetic_other_not_real_token").toString();
+    assertThat(call("PUT","/movies/collections/"+other+"/integrations/discord",owner.token(),otherWebhook).statusCode()).isEqualTo(200);
+    jdbc.update("insert into ranking_movie_entry(ranking_id,entry_id,movie_id,created_at) values (?,?,?,now())",other,otherEntry,movie);
+    jdbc.update("insert into ranking_movie_round(ranking_id,entry_id,round_id,round_number,created_at,revealed) values (?,?,?,1,now(),false)",other,otherEntry,otherRound);
+    org.mockito.Mockito.doReturn(new com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport.Delivery(
+            com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport.Outcome.TERMINAL,null))
+        .when(discord).deliver(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.isNull(),org.mockito.ArgumentMatchers.anyMap());
+    refresh.dispatchBatch();
+    UUID reserved=jdbc.queryForObject("select creation_claim from collection_integration_refresh where ranking_id=?",UUID.class,other);
+    assertThat(reserved).isNotNull();
+    jdbc.update("update ranking_movie_round set revealed=true where ranking_id=? and round_id=?",other,otherRound);
+    refresh.dispatchBatch();
+    assertThat(jdbc.queryForObject("select creation_claim from collection_integration_refresh where ranking_id=?",UUID.class,other)).isEqualTo(reserved);
+    org.mockito.Mockito.verify(discord,org.mockito.Mockito.times(1)).deliver(
+        org.mockito.ArgumentMatchers.eq(URI.create("https://discord.com/api/webhooks/987654321098765432/synthetic_other_not_real_token")),
+        org.mockito.ArgumentMatchers.isNull(),org.mockito.ArgumentMatchers.anyMap());
+    assertThat(call("DELETE","/movies/collections/"+other+"/integrations/discord",owner.token(),null).statusCode()).isEqualTo(200);
+    assertThat(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=?",Long.class,other)).isZero();
     assertThat(OUTBOUND.get()).isZero();
     jdbc.update("delete from legacy_board_cutover where singleton"); // Simulated corruption in owned synthetic schema only.
     assertCode(call("GET","/movie/"+movie,member.token(),null),503,"movie.legacy_board_unavailable");
