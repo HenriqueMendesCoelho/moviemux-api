@@ -40,7 +40,9 @@ public class CollectionIntegrationsController {
         .body(useCase.disconnectDiscord(actor(id,principal),rankingId));
   }
 
-  public record DiscordConfiguration(String webhookUrl) {
+  public record DiscordConfiguration(
+      @com.fasterxml.jackson.annotation.JsonProperty(value="webhookUrl",access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+      String webhookUrl) {
     @Override public String toString() { return "DiscordConfiguration[webhookUrl=REDACTED]"; }
   }
   private static RankingActor actor(UUID id, UserDetails principal) {
