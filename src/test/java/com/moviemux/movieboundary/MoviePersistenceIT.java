@@ -127,6 +127,8 @@ class MoviePersistenceIT {
             assertThat(target.snapshot().ratings())
                     .extracting(MovieWebhookSnapshot.Rating::note).containsExactly(10);
         });
+        assertThat(movies.findById(inserted.getId()).orElseThrow().getNotes())
+                .extracting(MovieNote::getNote).containsExactly(10);
     }
 
     @Test

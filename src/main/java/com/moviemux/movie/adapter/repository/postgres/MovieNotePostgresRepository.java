@@ -54,6 +54,18 @@ public class MovieNotePostgresRepository implements MovieNoteRepository {
 
   @Transactional
   public void delete(MovieNote note) {
-    repository.findById(key(note.getId())).ifPresent(repository::delete);
+    repository
+        .findById(key(note.getId()))
+        .ifPresent(
+            entity -> {
+              // Keep the managed inverse collection consistent: cascade persist must not
+              // reintroduce a removed rating when the next query flushes the transaction.
+              var siblings = entity.getMovie().getNotes();
+              if (siblings != null) {
+                siblings.removeIf(sibling -> entity.getId().equals(sibling.getId()));
+              }
+              repository.delete(entity);
+              repository.flush();
+            });
   }
 }
