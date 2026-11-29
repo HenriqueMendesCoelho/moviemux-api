@@ -2136,6 +2136,70 @@ class RankingAccessListHttpIT {
     return response(http.send(rankingJsonRequest(actor,method,path,body),HttpResponse.BodyHandlers.ofString()));
   }
 
+  @Test void premiumScopedStatisticsRecoveryMetadataAndDiagnosticsHttpContracts() throws Exception {
+    var owner=user(false);
+    var contributor=user(false);
+    var admin=user(true);
+    var outsider=user(false);
+    UUID rank=ranking(owner,"PRIVATE"), foreign=ranking(outsider,"PRIVATE");
+    membership(rank,contributor,"READ","RATE_OWN");
+    UUID entry=seedRevealEntry(rank),otherEntry=seedRevealEntry(foreign);
+    UUID round=seedRound(rank,entry,1,true,5000),hidden=seedRound(rank,entry,2,false,100);
+    UUID author=seedAuthor(rank,owner.id()),peer=seedAuthor(rank,contributor.id());
+    jdbc.update("insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at) values (?,?,?,?,now()),(?,?,?,?,now())",
+        rank,round,author,2,rank,hidden,peer,10);
+    UUID movieId=jdbc.queryForObject("select movie_id from ranking_movie_entry where ranking_id=? and entry_id=?",UUID.class,rank,entry);
+    jdbc.update("update movie set runtime=120 where id=?",movieId);
+    String base=COLLECTIONS+"/"+rank;
+    var stats=request(base+"/statistics",owner.token(),Map.of());
+    assertThat(stats.status()).isEqualTo(200);
+    assertThat(stats.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(fields(stats.body())).containsExactlyInAnyOrder("total_movies","total_runtime","average_runtime","average_rating",
+        "rating_count","movies_by_genre","movies_by_month","personal");
+    assertThat(stats.body().path("total_movies").asInt()).isEqualTo(1);
+    assertThat(stats.body().path("total_runtime").asInt()).isEqualTo(120);
+    assertThat(stats.body().path("average_rating").asDouble()).isEqualTo(2);
+    assertThat(stats.body().path("rating_count").asInt()).isEqualTo(1);
+    assertThat(stats.body().path("movies_by_month").size()).isEqualTo(6);
+    assertThat(stats.body().at("/personal/average_rating").asDouble()).isEqualTo(2);
+    var peerStats=request(base+"/statistics",contributor.token(),Map.of());
+    assertThat(peerStats.body().at("/personal/average_rating").asDouble()).isEqualTo(10);
+    assertThat(peerStats.body().path("average_rating").asDouble()).isEqualTo(2);
+    assertThat(request(base+"/statistics",outsider.token(),Map.of()).status()).isEqualTo(404);
+    String write=base+"/rounds/"+round+"/rating/me";
+    var removed=rankingJsonAction(owner,"DELETE",write,JSON.createObjectNode());
+    assertThat(removed.status()).isEqualTo(200);
+    assertThat(removed.body().path("round_id").asText()).isEqualTo(round.toString());
+    assertThat(removed.body().path("recoverable_until").isTextual()).isTrue();
+    assertThat(request(base+"/statistics",owner.token(),Map.of()).body().path("average_rating").isNull()).isTrue();
+    String review=base+"/entries/"+entry+"/rounds/"+round+"/reviews/me";
+    assertThat(request(review,owner.token(),Map.of()).body().path("recoverable_until").asText())
+        .isEqualTo(removed.body().path("recoverable_until").asText());
+    assertThat(request(review,contributor.token(),Map.of()).body().path("recoverable_until").isNull()).isTrue();
+    assertThat(rankingJsonAction(contributor,"POST",write+"/restore",JSON.createObjectNode()).status()).isEqualTo(404);
+    assertThat(rankingJsonAction(owner,"POST",write+"/restore",JSON.createObjectNode()).body().path("score").asInt()).isEqualTo(2);
+    String metadata="/restricted/movies/catalog/"+movieId;
+    assertThat(request(metadata,owner.token(),Map.of()).status()).isEqualTo(403);
+    var adminData=request(metadata,admin.token(),Map.of());
+    assertThat(adminData.status()).isEqualTo(200);
+    assertThat(adminData.body().path("id").asText()).isEqualTo(movieId.toString());
+    assertThat(adminData.body().has("show_notes")).isFalse();
+    assertThat(adminData.body().has("notes")).isFalse();
+    var body=JSON.createObjectNode().put("portuguese_title","Filme revisado").put("english_title","Revised film")
+        .put("director","Synthetic").put("description","Synthetic").put("runtime",120);
+    body.putArray("genres");
+    assertThat(rankingJsonAction(admin,"PUT",metadata,body).status()).isEqualTo(200);
+    assertThat(request(base+"/library/"+entry,owner.token(),Map.of()).body().at("/film/english_title").asText()).isEqualTo("Revised film");
+    assertThat(request(base+"/library/"+otherEntry,owner.token(),Map.of()).status()).isEqualTo(404);
+    String diagnostics=base+"/integrations/discord/diagnostics";
+    var diagnostic=request(diagnostics,owner.token(),Map.of());
+    assertThat(diagnostic.status()).isEqualTo(200);
+    assertThat(fields(diagnostic.body())).containsExactlyInAnyOrder("configured","dispatch_enabled","pending_count","exhausted_count","reserved_count");
+    assertThat(diagnostic.body().path("configured").asBoolean()).isFalse();
+    assertThat(request(diagnostics,admin.token(),Map.of()).status()).isEqualTo(404);
+    assertThat(request(diagnostics,contributor.token(),Map.of()).status()).isEqualTo(404);
+  }
+
   @Test void ownerVisibilityChangeIsExplicitAndRevokesOnlyThePublicProjection() throws Exception {
     var owner=user(false);
     var delegate=user(false);
