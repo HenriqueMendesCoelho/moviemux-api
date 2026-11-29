@@ -28,4 +28,13 @@ class CatalogMissingMetadataContractTest {
     assertThat(mapped.getDirector()).isNull();
     assertThat(mapped.getDescription()).isNull();
   }
+  @Test void optionalBackdropIsOnlyPassedThroughForSafeProviderPaths() {
+    var valid=CatalogResponseMapper.summary(MovieSummaryResponseDto.builder().backdropPath("/abc_def-123.jpg").build());
+    assertThat(valid.getBackdropPath()).isEqualTo("/abc_def-123.jpg");
+    assertThat(new com.moviemux.kronusintegrationtool.adapter.controller.dto.MovieSummaryResponseDto(valid).getBackdropPath())
+        .isEqualTo("/abc_def-123.jpg");
+    for(String invalid:new String[]{null,"//example.invalid/image.jpg","https://example.invalid/image.png","/../escape.jpg","/image.svg"})
+      assertThat(CatalogResponseMapper.summary(MovieSummaryResponseDto.builder().backdropPath(invalid).build()).getBackdropPath()).isNull();
+  }
 }
+
