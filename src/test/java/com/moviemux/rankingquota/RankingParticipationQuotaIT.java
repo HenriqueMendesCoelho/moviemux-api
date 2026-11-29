@@ -109,7 +109,7 @@ class RankingParticipationQuotaIT {
     UUID existing = create(owner, RankingAdmission.OPEN, null);
     assertThat(Boolean.TRUE.equals(tx.execute(status -> join.join(existing, member)))).isTrue();
     assertThat(active(member)).isEqualTo(300);
-    assertThat(tx.execute(status -> join.join(existing, member))).isTrue();
+    assertThat(Boolean.TRUE.equals(tx.execute(status -> join.join(existing, member)))).isTrue();
     UUID other = create(owner, RankingAdmission.OPEN, null);
     assertThatThrownBy(() -> tx.execute(status -> join.join(other, member)))
         .isInstanceOf(RankingMembershipLimitException.class);
