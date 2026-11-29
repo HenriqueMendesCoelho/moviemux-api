@@ -29,11 +29,11 @@ public final class LegacyCutoverCli {
 
   public static void run(String[] args, Map<String, String> env, PrintStream output) throws Exception {
     if (args.length == 1 && args[0].equals("--help")) {
-      output.println("MovieMux legacy cutover operator: status | fence | preview | apply");
+      output.println("MovieMux legacy cutover operator: status | fence | preview | apply | import-discord");
       output.println("See docs/legacy-collections-cutover-checklist.md for required environment and maintenance proof.");
       return;
     }
-    if (args.length != 1 || !Set.of("status", "fence", "preview", "apply").contains(args[0]))
+    if (args.length != 1 || !Set.of("status", "fence", "preview", "apply", "import-discord").contains(args[0]))
       throw new IllegalArgumentException("cutover.invalid_action");
     String action = args[0];
     String jdbcUrl = required(env, "MOVIEMUX_CUTOVER_JDBC_URL");
@@ -89,6 +89,11 @@ public final class LegacyCutoverCli {
         if (!owner.equals(plan.ownerId()) || !collection.equals(plan.rankingId()))
           throw new IllegalArgumentException("cutover.plan_binding_mismatch");
         output.println(JSON.writeValueAsString(migration.apply(plan, true)));
+      }
+      case "import-discord" -> {
+        var imported = new LegacyDiscordIntegrationImport(source).execute(owner, collection,
+            required(env, "MOVIEMUX_COLLECTION_INTEGRATION_KEY"), required(env, "DISCORD_WEBHOOK_URL"));
+        output.println(JSON.writeValueAsString(Map.of("configured", true, "messages", imported)));
       }
       default -> throw new IllegalArgumentException("cutover.invalid_action");
     }

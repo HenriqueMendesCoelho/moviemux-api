@@ -116,4 +116,4 @@ printf '%s\n' 'PASS: V1 through V20 applied exactly once; 31 application tables 
 docker run --rm --network none --entrypoint java "$image" \
   -Dloader.main=com.moviemux.ranking.adapter.repository.postgres.LegacyCutoverCli \
   -cp /app/moviemux.jar org.springframework.boot.loader.launch.PropertiesLauncher --help \
-  | grep -F 'MovieMux legacy cutover operator: status | fence | preview | apply'
+  | grep -F 'MovieMux legacy cutover operator: status | fence | preview | apply | import-discord'

@@ -119,3 +119,19 @@ without reviewing it: drift is a hard failure. Never use production as a rehears
 A successful status call alone does not prove the backup, writer drain, role grants,
 plan or ingress is safe. If fence succeeds but apply fails, keep maintenance in
 place; do not bypass the interlock or restart the old legacy writer.
+
+
+### Adopt the existing Discord destination
+
+After a successful `apply`, while ingress and writers are still drained, explicitly
+run the same packaged CLI with action `import-discord`. Supply the existing
+`DISCORD_WEBHOOK_URL` and a securely generated Base64 32-byte
+`MOVIEMUX_COLLECTION_INTEGRATION_KEY` through the operator environment. Set the same
+key in the runtime configuration before activation, and back it up separately and
+securely from the database. Never paste either value into chat, shell history, or logs.
+The operation checks the bound ACTIVE private collection and original owner, copies
+only its non-null valid legacy message references, and rejects an already configured
+destination rather than overwriting it. It makes no provider requests. Do not run
+again after disconnecting or rotating unless deliberately authorized to re-adopt the
+old destination in a new maintenance window. Collections without a configured
+integration never fall back to the instance webhook.
