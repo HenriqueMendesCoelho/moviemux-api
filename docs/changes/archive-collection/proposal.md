@@ -1,0 +1,2 @@
+# Owner-initiated terminal collection archive
+Expose the already-specified terminal archive as an owner-only action with explicit confirmation. Preserve visibility, membership, films and ratings; archives continue counting towards the owner's quota. Reusing the exact action is idempotent and returns the original archive timestamp. Mutations remain blocked by existing archive checks. No reopening or permanent collection-delete endpoint is introduced.

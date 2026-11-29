@@ -2198,6 +2198,20 @@ class RankingAccessListHttpIT {
     assertThat(diagnostic.body().path("configured").asBoolean()).isFalse();
     assertThat(request(diagnostics,admin.token(),Map.of()).status()).isEqualTo(404);
     assertThat(request(diagnostics,contributor.token(),Map.of()).status()).isEqualTo(404);
+    String archive=base+"/settings/archive";
+    assertThat(rankingJsonAction(owner,"POST",archive,JSON.createObjectNode().put("confirm",false)).status()).isEqualTo(400);
+    assertThat(rankingJsonAction(admin,"POST",archive,JSON.createObjectNode().put("confirm",true)).status()).isEqualTo(404);
+    var archived=rankingJsonAction(owner,"POST",archive,JSON.createObjectNode().put("confirm",true));
+    assertThat(archived.status()).isEqualTo(200);
+    assertThat(archived.body().path("archived_at").isTextual()).isTrue();
+    var archiveRetry=rankingJsonAction(owner,"POST",archive,JSON.createObjectNode().put("confirm",true));
+    assertThat(archiveRetry.body()).isEqualTo(archived.body());
+    assertThat(request(base+"/statistics",owner.token(),Map.of()).body().path("rating_count").asInt()).isEqualTo(1);
+    assertThat(rankingJsonAction(owner,"DELETE",write,JSON.createObjectNode()).status()).isEqualTo(409);
+    var archivedDirectory=request(COLLECTIONS,owner.token(),Map.of()).body().at("/items/0");
+    assertThat(archivedDirectory.path("archived").asBoolean()).isTrue();
+    assertThat(archivedDirectory.path("capabilities").size()).isEqualTo(1);
+    assertThat(archivedDirectory.path("capabilities").get(0).asText()).isEqualTo("READ");
   }
 
   @Test void ownerVisibilityChangeIsExplicitAndRevokesOnlyThePublicProjection() throws Exception {
