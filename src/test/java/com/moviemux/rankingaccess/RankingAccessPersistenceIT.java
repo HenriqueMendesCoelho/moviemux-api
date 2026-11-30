@@ -52,6 +52,46 @@ class RankingAccessPersistenceIT {
     }
   }
 
+  @Test void typedTvCatalogPreservesMovieIdentityAndRollsBackCrossParentConflict() {
+    migrate(null);
+    var store=new com.moviemux.series.adapter.repository.postgres.TvCatalogStorePostgresAdapter(new NamedParameterJdbcTemplate(jdbc));
+    var now=java.time.OffsetDateTime.now();
+    var detail=new com.moviemux.series.domain.model.TvCatalog.SeriesDetails(
+        new com.moviemux.series.domain.model.TvCatalog.Series(123,"Synthetic TV",null,"/safe.jpg",null,null),
+        List.of(new com.moviemux.series.domain.model.TvCatalog.Season(901,1,2)));
+    UUID movie=UUID.randomUUID();
+    jdbc.update("insert into movie(id,created_at,tmdb_id,legacy_eligible,english_title) values (?,now(),123,false,'Synthetic film')",movie);
+    UUID series=transactions.execute(status->store.saveSeries(detail,now));
+    assertThat(series).isNotEqualTo(movie);assertThat(store.findSeries(123)).contains(series);
+    UUID sameSeries=transactions.execute(status->store.saveSeries(detail,now));
+    assertThat(sameSeries).isEqualTo(series);
+    var season=new com.moviemux.series.domain.model.TvCatalog.SeasonDetails(901,1,List.of(
+        new com.moviemux.series.domain.model.TvCatalog.Episode(1001,1,null,42)));
+    UUID seasonId=transactions.execute(status->store.saveSeason(series,season,now));
+    UUID episodeId=jdbc.queryForObject("select id from tv_episode_catalog where tmdb_id=1001",UUID.class);
+    var renumbered=new com.moviemux.series.domain.model.TvCatalog.SeasonDetails(901,2,List.of(
+        new com.moviemux.series.domain.model.TvCatalog.Episode(1001,3,null,42)));
+    UUID sameSeason=transactions.execute(status->store.saveSeason(series,renumbered,now.plusSeconds(1)));
+    assertThat(sameSeason).isEqualTo(seasonId);
+    assertThat(jdbc.queryForObject("select id from tv_episode_catalog where tmdb_id=1001",UUID.class)).isEqualTo(episodeId);
+    assertThat(jdbc.queryForObject("select episode_number from tv_episode_catalog where tmdb_id=1001",Integer.class)).isEqualTo(3);
+    transactions.execute(status->store.saveSeason(series,season,now));
+    assertThat(jdbc.queryForObject("select episode_number from tv_episode_catalog where tmdb_id=1001",Integer.class)).isEqualTo(3);
+    var otherDetail=new com.moviemux.series.domain.model.TvCatalog.SeriesDetails(
+        new com.moviemux.series.domain.model.TvCatalog.Series(124,"Other",null,null,null,null),
+        List.of(new com.moviemux.series.domain.model.TvCatalog.Season(902,1,null)));
+    UUID other=transactions.execute(status->store.saveSeries(otherDetail,now));
+    var conflict=new com.moviemux.series.domain.model.TvCatalog.SeasonDetails(902,1,List.of(
+        new com.moviemux.series.domain.model.TvCatalog.Episode(1002,1,null,null),
+        new com.moviemux.series.domain.model.TvCatalog.Episode(1001,2,null,null)));
+    assertThatThrownBy(()->transactions.execute(status->store.saveSeason(other,conflict,now)))
+      .isInstanceOf(com.moviemux.series.domain.exception.TvCatalogConflictException.class);
+    assertThat(jdbc.queryForObject("select count(*) from tv_episode_catalog where tmdb_id=1002",Integer.class)).isZero();
+    assertThatThrownBy(()->jdbc.update("insert into tv_episode_catalog(id,series_id,season_id,tmdb_id,episode_number,fetched_at) values (?,?,?,?,1,now())",
+        UUID.randomUUID(),other,seasonId,1003L)).isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(jdbc.queryForObject("select tmdb_id from movie where id=?",Long.class,movie)).isEqualTo(123L);
+  }
+
   @Test void upgradeIsStrictlyAdditiveAndPreservesLegacyRowsAndCatalog() {
     migrate("1");
     var oldTables = tables();
@@ -140,7 +180,7 @@ class RankingAccessPersistenceIT {
     var beforeRows = tableRows(oldTables);
     assertThat(beforeRows.values()).allSatisfy(rows -> assertThat(rows).hasSize(1));
 
-    // Intentionally no target: this proves the real latest startup path, currently V28.
+    // Intentionally no target: this proves the real latest startup path, currently V29.
     var adopted = Flyway.configure().dataSource(url, user, password).schemas(schema).defaultSchema(schema)
         .createSchemas(false).baselineOnMigrate(false).cleanDisabled(true).baselineVersion("1")
         .baselineDescription("Synthetic audited V1 schema").locations("classpath:db/migration").load();
@@ -150,8 +190,8 @@ class RankingAccessPersistenceIT {
     assertThat(catalog(oldTables)).containsExactlyElementsOf(beforeCatalog);
     assertThat(tableRows(oldTables)).isEqualTo(beforeRows);
     adopted.baseline(); // Explicit baseline only in this isolated disposable synthetic schema.
-    assertThat(adopted.migrate().migrationsExecuted).isEqualTo(27);
-    assertThat(adopted.info().current().getVersion().getVersion()).isEqualTo("28");
+    assertThat(adopted.migrate().migrationsExecuted).isEqualTo(28);
+    assertThat(adopted.info().current().getVersion().getVersion()).isEqualTo("29");
     var expectedLegacyMovieCatalog = new ArrayList<>(beforeCatalog);
     expectedLegacyMovieCatalog.addAll(List.of("movie:legacy_eligible:boolean:bool::NO:true:NO:",
         "movie:manual_command_id:uuid:uuid::YES::NO:",
@@ -168,7 +208,7 @@ class RankingAccessPersistenceIT {
     var newTables = Set.of("ranking", "ranking_membership", "ranking_membership_grant", "ranking_author_identity",
         "ranking_movie_entry", "ranking_movie_round", "ranking_movie_rating",
         "legacy_ranking_migration", "legacy_ranking_movie_map", "ranking_invitation", "ranking_invitation_address",
-        "ranking_rating_copy_receipt", "registration_waitlist", "collection_integration", "collection_integration_message", "collection_integration_refresh", "user_preferred_movie_collection", "ranking_movie_rating_recovery", "ranking_admission_request","ranking_share_token");
+        "ranking_rating_copy_receipt", "registration_waitlist", "collection_integration", "collection_integration_message", "collection_integration_refresh", "user_preferred_movie_collection", "ranking_movie_rating_recovery", "ranking_admission_request","ranking_share_token","tv_series_catalog","tv_season_catalog","tv_episode_catalog");
     assertThat(tables()).containsExactlyInAnyOrderElementsOf(union(union(oldTables, newTables),Set.of("legacy_board_cutover", "instance_registration_policy")));
     assertThat(jdbc.queryForList("select phase from legacy_board_cutover",String.class)).containsExactly("LEGACY");
     assertThat(jdbc.queryForList("select mode from instance_registration_policy",String.class)).containsExactly("INVITE_ONLY");
@@ -191,14 +231,14 @@ class RankingAccessPersistenceIT {
     assertThat(tableRows(oldTables)).isEqualTo(beforeRows);
     assertThat(jdbc.queryForList("select legacy_eligible from movie", Boolean.class)).containsExactly(true);
     assertThat(jdbc.queryForList("select version||':'||type||':'||success::text from flyway_schema_history order by installed_rank", String.class))
-        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true");
+        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true","29:SQL:true");
     assertThat(adopted.migrate().migrationsExecuted).isZero();
     assertThat(catalog(oldTables)).containsExactlyElementsOf(upgraded);
     assertThat(tableRows(oldTables)).isEqualTo(beforeRows);
     assertThat(jdbc.queryForList("select legacy_eligible from movie", Boolean.class)).containsExactly(true);
     assertThat(tableRows(newTables).values()).allSatisfy(rows -> assertThat(rows).isEmpty());
     assertThat(jdbc.queryForList("select version||':'||type||':'||success::text from flyway_schema_history order by installed_rank", String.class))
-        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true");
+        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true","29:SQL:true");
   }
 
   private Map<String, List<String>> tableRows(Set<String> tableNames) {

@@ -955,3 +955,15 @@ case-insensitive name substring (maximum 100 Unicode code points).
 `next_cursor` with the same query. Responses are no-store and expose no
 owner, membership, token or hidden rating information. UNLISTED and PRIVATE
 never appear.
+
+### Typed TV catalog (V29)
+The independent television mode uses a dedicated typed catalog. Authenticated
+GET `/tv/catalog/search?query=...&page=1&language=pt-BR`,
+GET `/tv/catalog/{tmdbId}` and GET `/tv/catalog/{tmdbId}/seasons/{seasonNumber}`
+use the bounded existing KIT client with fixed TV routes. No provider secrets
+or raw episode titles/plots/stills are returned. Optional metadata remains
+null, provider failure is distinct from an empty result, and reads never
+attach content or create ratings/watch progress. TV identities and catalog
+storage are independent of film IDs. V29 grants only SELECT/INSERT/UPDATE
+on the three new catalog tables to `moviemux_runtime`; no historical movie
+rows or existing migration files are changed.

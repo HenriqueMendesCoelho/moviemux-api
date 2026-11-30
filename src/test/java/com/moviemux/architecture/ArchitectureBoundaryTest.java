@@ -145,7 +145,7 @@ class ArchitectureBoundaryTest {
                         "mail",
                         "ranking",
                         "rankingcontent",
-                        "progression")
+                        "progression", "series")
                     .contains(targetModule)) {
                   assertThat(target)
                       .as("Other business modules expose only public domain contracts")
