@@ -52,6 +52,26 @@ public class AccountProgressionController {
     return response(id,progression.navigate(id,parse(request)));
   }
 
+  @PostMapping("/badges/acknowledge")
+  public ResponseEntity<ProgressResponse> acknowledge(HttpServletRequest request,
+      @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
+    requirePrincipal(id,principal);
+    try {
+      if(request.getQueryString()!=null || request.getContentLengthLong()>MAX_BODY)
+        throw new InvalidBadgeAcknowledgement();
+      byte[] bytes=request.getInputStream().readNBytes(MAX_BODY+1);
+      if(bytes.length==0 || bytes.length>MAX_BODY) throw new InvalidBadgeAcknowledgement();
+      JsonNode body=BODY.readValue(bytes);
+      if(body==null || !body.isObject() || body.size()!=2 || !body.has("highest_level_badge") ||
+          !body.path("legacy_badge").isBoolean()) throw new InvalidBadgeAcknowledgement();
+      JsonNode level=body.get("highest_level_badge");
+      if(!level.isNull() && (!level.isIntegralNumber() || !level.canConvertToInt()))
+        throw new InvalidBadgeAcknowledgement();
+      return response(id,progression.acknowledge(id,level.isNull()?null:level.intValue(),
+          body.get("legacy_badge").booleanValue()));
+    } catch(IOException | IllegalArgumentException invalid) { throw new InvalidBadgeAcknowledgement(); }
+  }
+
   private static void requirePrincipal(UUID id,UserDetails principal) {
     if(id==null || principal==null || !principal.isEnabled() || !principal.isAccountNonLocked()
         || !principal.isAccountNonExpired() || !principal.isCredentialsNonExpired()) throw new ProgressionDeniedException();
@@ -77,13 +97,19 @@ public class AccountProgressionController {
     return UUID.fromString(node.textValue());
   }
   private ResponseEntity<ProgressResponse> response(UUID accountId,LevelProgress value) {
+    var acknowledged=progression.acknowledged(accountId);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ProgressResponse(value.policyVersion(),value.level(),
-        decimal(value.totalXp()),decimal(value.xpIntoLevel()),decimal(value.xpToNextLevel()),badges.own(accountId),LevelBadge.highest(value.level())));
+        decimal(value.totalXp()),decimal(value.xpIntoLevel()),decimal(value.xpToNextLevel()),badges.own(accountId),LevelBadge.highest(value.level()),
+        acknowledged.acknowledgedLevelBadge(),acknowledged.acknowledgedLegacyBadge()));
   }
   private static String decimal(BigInteger units) { return new BigDecimal(units,1).toPlainString(); }
-  public record ProgressResponse(String policyVersion,long level,String totalXp,String xpIntoLevel,String xpToNextLevel,boolean legacyBadge,@JsonInclude(JsonInclude.Include.ALWAYS) Integer highestLevelBadge) {}
+  public record ProgressResponse(String policyVersion,long level,String totalXp,String xpIntoLevel,String xpToNextLevel,boolean legacyBadge,@JsonInclude(JsonInclude.Include.ALWAYS) Integer highestLevelBadge,
+      @JsonInclude(JsonInclude.Include.ALWAYS) Integer acknowledgedLevelBadge,boolean acknowledgedLegacyBadge) {}
   @ExceptionHandler(ProgressionDeniedException.class)
   public ResponseEntity<Map<String,String>> denied() { return error(HttpStatus.NOT_FOUND,"progression.not_found"); }
+  private static final class InvalidBadgeAcknowledgement extends RuntimeException {}
+  @ExceptionHandler(InvalidBadgeAcknowledgement.class)
+  public ResponseEntity<Map<String,String>> invalidBadge() { return error(HttpStatus.BAD_REQUEST,"progression.invalid_acknowledgement"); }
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<Map<String,String>> invalid() { return error(HttpStatus.BAD_REQUEST,"progression.invalid_navigation"); }
   @ExceptionHandler({DataAccessException.class,TransactionException.class})

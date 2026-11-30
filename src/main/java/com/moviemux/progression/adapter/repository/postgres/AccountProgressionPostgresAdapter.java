@@ -2,6 +2,8 @@ package com.moviemux.progression.adapter.repository.postgres;
 
 import com.moviemux.progression.domain.exception.ProgressionDeniedException;
 import com.moviemux.progression.domain.model.InitialXpPolicy;
+import com.moviemux.progression.domain.model.BadgeAcknowledgement;
+import com.moviemux.progression.domain.model.LevelBadge;
 import com.moviemux.progression.domain.model.LevelProgress;
 import com.moviemux.progression.domain.model.LevelProgressCalculator;
 import com.moviemux.progression.domain.model.SemanticNavigation;
@@ -94,6 +96,49 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
           """,Map.of("account",accountId,"award",InitialXpPolicy.NAVIGATION_UNITS,"day",day,"used",used+1));
     }
     return snapshot(accountId);
+  }
+
+  @Override @Transactional(readOnly=true)
+  public BadgeAcknowledgement acknowledged(UUID accountId) {
+    if(accountId==null || !Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists(select 1 from user_statistics where user_id=:account and consecutive_failed_login_attempts<10)
+        """,Map.of("account",accountId),Boolean.class))) throw new ProgressionDeniedException();
+    return readAcknowledgement(accountId);
+  }
+
+  @Override @Transactional
+  public LevelProgress acknowledge(UUID accountId,Integer levelBadge,boolean legacyBadge) {
+    if((levelBadge==null && !legacyBadge) || (levelBadge!=null &&
+        !levelBadge.equals(LevelBadge.highest(levelBadge.longValue()))))
+      throw new IllegalArgumentException("Invalid badge acknowledgement");
+    requireEnabled(accountId);
+    lockAccount(accountId);
+    var value=snapshot(accountId);
+    Integer earned=LevelBadge.highest(value.level());
+    if(levelBadge!=null && (earned==null || levelBadge>earned))
+      throw new IllegalArgumentException("Badge not earned");
+    var previous=readAcknowledgement(accountId);
+    if(legacyBadge && !previous.acknowledgedLegacyBadge()) {
+      var granted=jdbc.queryForList("""
+          select granted from progression_legacy_badge where account_id=:account for share
+          """,Map.of("account",accountId),Boolean.class);
+      if(granted.isEmpty() || !granted.getFirst()) throw new IllegalArgumentException("Badge not earned");
+    }
+    var params=new HashMap<String,Object>();params.put("account",accountId);
+    params.put("level",levelBadge);params.put("legacy",legacyBadge);
+    jdbc.update("""
+        update progression_account set acknowledged_level_badge=greatest(acknowledged_level_badge,cast(:level as integer)),
+          acknowledged_legacy_badge=acknowledged_legacy_badge or :legacy where account_id=:account
+        """,params);
+    return value;
+  }
+
+  private BadgeAcknowledgement readAcknowledgement(UUID accountId) {
+    return jdbc.query("""
+        select acknowledged_level_badge,acknowledged_legacy_badge from progression_account where account_id=:account
+        """,Map.of("account",accountId),(row,i)->new BadgeAcknowledgement(
+            row.getObject("acknowledged_level_badge",Integer.class),row.getBoolean("acknowledged_legacy_badge")))
+        .stream().findFirst().orElse(new BadgeAcknowledgement(null,false));
   }
 
   private void requireScope(UUID actor,SemanticNavigation navigation) {

@@ -307,6 +307,60 @@ class OwnRoundRatingHttpIT {
     assertThat(legacy(admin,subject,"{\"granted\":true}").status()).isIn(401,403,404);
     assertThat(progress(subject,null).body().required("legacy_badge").asBoolean()).isFalse();
   }
+  @Test void earnedBadgeAcknowledgementIsPrivateMonotonicDurableAndNeverAwardsXp() throws Exception {
+    var admin=user(true);var actor=user(false);var outsider=user(false);
+    var initial=progress(actor,null).body();
+    assertThat(initial.required("acknowledged_level_badge").isNull()).isTrue();
+    assertThat(initial.required("acknowledged_legacy_badge").asBoolean()).isFalse();
+    for(String invalid:List.of("{}", "{\"highest_level_badge\":null,\"legacy_badge\":false}",
+        "{\"highest_level_badge\":10,\"legacy_badge\":false}",
+        "{\"highest_level_badge\":null,\"legacy_badge\":true}",
+        "{\"highest_level_badge\":11,\"legacy_badge\":false}",
+        "{\"highest_level_badge\":10.0,\"legacy_badge\":false}",
+        "{\"highest_level_badge\":null,\"legacy_badge\":\"true\"}",
+        "{\"highest_level_badge\":10,\"highest_level_badge\":20,\"legacy_badge\":false}",
+        "{\"highest_level_badge\":null,\"legacy_badge\":true,\"account_id\":\""+outsider.id()+"\"}"))
+      assertError(ack(actor,invalid),400,"progression.invalid_acknowledgement");
+    assertThat(jdbc.queryForObject("select count(*) from "+table("progression_account")+" where account_id=?",Integer.class,actor.id())).isZero();
+    jdbc.update("insert into "+table("progression_account")+"(account_id,xp_units) values (?,53200)",actor.id());
+    assertThat(legacy(admin,actor,"{\"granted\":true}").status()).isEqualTo(204);
+    var before=progress(actor,null).body();
+    assertThat(before.required("highest_level_badge").asInt()).isEqualTo(20);
+    assertThat(ack(outsider,"{\"highest_level_badge\":20,\"legacy_badge\":false}").status()).isEqualTo(400);
+    var first=java.util.concurrent.CompletableFuture.supplyAsync(()->uncheckedAck(actor,"{\"highest_level_badge\":10,\"legacy_badge\":true}"));
+    var second=java.util.concurrent.CompletableFuture.supplyAsync(()->uncheckedAck(actor,"{\"highest_level_badge\":20,\"legacy_badge\":false}"));
+    assertThat(first.get(20,java.util.concurrent.TimeUnit.SECONDS).status()).isEqualTo(200);
+    assertThat(second.get(20,java.util.concurrent.TimeUnit.SECONDS).status()).isEqualTo(200);
+    var acknowledged=progress(actor,null).body();
+    assertThat(acknowledged.required("acknowledged_level_badge").asInt()).isEqualTo(20);
+    assertThat(acknowledged.required("acknowledged_legacy_badge").asBoolean()).isTrue();
+    assertThat(acknowledged.required("total_xp")).isEqualTo(before.required("total_xp"));
+    var replay=ack(actor,"{\"highest_level_badge\":10,\"legacy_badge\":true}");
+    assertNoStore(replay);assertThat(replay.status()).isEqualTo(200);assertThat(replay.body()).isEqualTo(acknowledged);
+    assertThat(ack(actor,"{\"highest_level_badge\":30,\"legacy_badge\":false}").status()).isEqualTo(400);
+    assertThat(legacy(admin,actor,"{\"granted\":false}").status()).isEqualTo(204);
+    var revoked=progress(actor,null).body();
+    assertThat(revoked.required("legacy_badge").asBoolean()).isFalse();
+    assertThat(revoked.required("acknowledged_legacy_badge").asBoolean()).isTrue();
+    assertThat(ack(actor,"{\"highest_level_badge\":null,\"legacy_badge\":true}").status()).isEqualTo(200);
+    assertThat(legacy(admin,actor,"{\"granted\":true}").status()).isEqualTo(204);
+    assertThat(progress(actor,null).body().required("acknowledged_legacy_badge").asBoolean()).isTrue();
+    assertThat(progress(outsider,null).body().required("acknowledged_level_badge").isNull()).isTrue();
+    assertThat(progress(outsider,null).body().required("acknowledged_legacy_badge").asBoolean()).isFalse();
+    assertThat(jdbc.queryForObject("select count(*) from "+table("progression_claim")+" where account_id=?",Integer.class,actor.id())).isZero();
+    assertThat(ack(null,"{\"highest_level_badge\":20,\"legacy_badge\":true}").status()).isIn(401,403);
+  }
+  private ApiResponse uncheckedAck(Account actor,String body) {
+    try{return ack(actor,body);}catch(Exception e){throw new RuntimeException(e);}
+  }
+  private ApiResponse ack(Account actor,String body)throws Exception {
+    var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith/progression/me/badges/acknowledge"))
+        .timeout(Duration.ofSeconds(15)).header("Content-Type","application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body));
+    if(actor!=null)b.header("Authorization","Bearer "+actor.token());
+    return response(http.send(b.build(),HttpResponse.BodyHandlers.ofString()));
+  }
+
   private ApiResponse legacy(Account actor,Account subject,String body) throws Exception {
     var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith/progression/admin/accounts/"+subject.id()+"/legacy-badge"))
       .timeout(Duration.ofSeconds(15)).header("Authorization","Bearer "+actor.token()).header("Content-Type","application/json");

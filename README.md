@@ -1028,3 +1028,16 @@ mint XP. Refresh the comparison/own ratings after uncertainty or conflict.
 ### Collection realtime invalidations
 
 Set `COLLECTION_REALTIME_ENABLED=true` only after installing the compatible scoped Socket.IO service. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` supply the trusted publisher. Disabled by default; REST reads/polling remain authoritative. Only actual committed visible changes publish a bounded best-effort collection ID hint; hidden score operations never publish. No new database migration is required.
+
+
+### Durable earned badge celebration (V34)
+The authenticated own progression response includes `acknowledged_level_badge`
+(nullable milestone) and `acknowledged_legacy_badge` (boolean, initially false).
+POST `/progression/me/badges/acknowledge` accepts exactly
+`{"highest_level_badge":10,"legacy_badge":false}` (known earned milestone or null,
+boolean, at least one selected). The no-store response returns full current
+own progression. Highest acknowledgement advances monotonically; acknowledging
+Legacy is durable even if the same medal is later revoked and re-granted.
+This only records recognition, grants no badge/XP and changes no claims.
+V34 adds two private columns to progression_account; existing precise runtime
+SELECT/INSERT/UPDATE applies, no new table or role grants. No automatic acknowledgement.
