@@ -1041,3 +1041,20 @@ Legacy is durable even if the same medal is later revoked and re-granted.
 This only records recognition, grants no badge/XP and changes no claims.
 V34 adds two private columns to progression_account; existing precise runtime
 SELECT/INSERT/UPDATE applies, no new table or role grants. No automatic acknowledgement.
+
+
+### Private recommendations inbox (V35)
+Authenticated active current shared READ film or TV collection participants may
+recommend one typed TMDB media snapshot, optional text, and receive one bounded
+reply. GET /recommendations/recipients lists opaque eligible membership handles,
+GET /recommendations?direction=INCOMING|OUTGOING pages private history,
+GET /recommendations/unread-count counts unread incoming cards and outgoing replies.
+POST creates a recommendation; POST /{id}/read marks own state only; POST
+/{id}/respond accepts one recipient reply with exact idempotent replay. Sender
+quota 20 per UTC day, 5 per recipient. New sends/replies require current shared
+relationship; existing participant history remains if membership ends.
+No XP, hidden votes, public identities, account enumeration, or private collection
+metadata are used. HTTP persistence and polling/reconnect are authoritative;
+recommendations realtime is not enabled in this MVP.
+V35 grants SELECT/INSERT/UPDATE on the new table only to moviemux_runtime;
+existing operator and preprovisioned runtime role remain required.

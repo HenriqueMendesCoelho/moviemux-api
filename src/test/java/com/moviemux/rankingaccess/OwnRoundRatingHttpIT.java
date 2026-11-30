@@ -361,6 +361,108 @@ class OwnRoundRatingHttpIT {
     return response(http.send(b.build(),HttpResponse.BodyHandlers.ofString()));
   }
 
+  @Test void privateRecommendationsPersistScopedInboxReplyUnreadAndRateLimits() throws Exception {
+    var owner=user(false);var peer=user(false);var outsider=user(true);
+    UUID rank=ranking(owner,"PRIVATE");membership(rank,peer,"READ","RATE_OWN");
+    UUID handle=jdbc.queryForObject("select membership_id from "+table("ranking_membership")+
+        " where ranking_id=? and user_id=?",UUID.class,rank,peer.id());
+    jdbc.update("insert into "+table("progression_account")+"(account_id,xp_units) values (?,16200)",owner.id());
+    jdbc.update("insert into "+table("progression_legacy_badge")+"(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",owner.id(),owner.id());
+    var recipients=recommend(owner,"GET","/recipients",null);
+    assertThat(recipients.status()).isEqualTo(200);assertNoStore(recipients);
+    assertThat(recipients.body().required("items").size()).isEqualTo(1);
+    assertThat(recipients.body().at("/items/0/recipient_id").asText()).isEqualTo(handle.toString());
+    assertThat(recipients.body().toString()).doesNotContain(owner.id().toString(),peer.id().toString(),rank.toString(),"@");
+    assertThat(recommend(outsider,"GET","/recipients",null).body().required("items").size()).isZero();
+    String movie=recBody(handle,"MOVIE",123);
+    assertError(recommend(outsider,"POST","",movie),404,"recommendation.not_found");
+    assertError(recommend(owner,"POST","",recBody(UUID.randomUUID(),"MOVIE",123)),404,"recommendation.not_found");
+    assertError(recommend(owner,"POST","",movie.replace("/safe.jpg","https://example.invalid/a.jpg")),400,"recommendation.invalid_request");
+    var sent=recommend(owner,"POST","",movie);
+    assertThat(sent.status()).isEqualTo(201);assertNoStore(sent);
+    String id=sent.body().required("recommendation_id").asText();
+    assertThat(sent.body().required("direction").asText()).isEqualTo("OUTGOING");
+    assertThat(sent.body().required("unread").asBoolean()).isFalse();
+    assertThat(sent.body().required("response").isNull()).isTrue();
+    assertThat(recommend(peer,"GET","/unread-count",null).body().required("count").asInt()).isEqualTo(1);
+    var incoming=recommend(peer,"GET","?direction=INCOMING",null).body().at("/items/0");
+    assertThat(incoming.required("recommendation_id").asText()).isEqualTo(id);
+    assertThat(incoming.at("/counterpart/progression_badge/highest_level_badge").asInt()).isEqualTo(10);
+    assertThat(incoming.at("/counterpart/progression_badge/legacy_badge").asBoolean()).isTrue();
+    assertThat(incoming.at("/counterpart/avatar_url").isNull()).isTrue();
+    assertThat(incoming.toString()).doesNotContain(owner.id().toString(),peer.id().toString(),rank.toString(),"@");
+    assertError(recommend(outsider,"POST","/"+id+"/read",null),404,"recommendation.not_found");
+    assertError(recommend(owner,"POST","/"+id+"/respond","{\"response\":\"x\"}"),404,"recommendation.not_found");
+    assertThat(recommend(peer,"POST","/"+id+"/read",null).status()).isEqualTo(204);
+    assertThat(recommend(peer,"POST","/"+id+"/read",null).status()).isEqualTo(204);
+    assertThat(recommend(peer,"GET","/unread-count",null).body().required("count").asInt()).isZero();
+    String reply="{\"response\":\"Valeu!\"}";
+    var responded=recommend(peer,"POST","/"+id+"/respond",reply);
+    assertThat(responded.status()).isEqualTo(200);assertThat(responded.body().required("unread").asBoolean()).isFalse();
+    assertThat(recommend(peer,"POST","/"+id+"/respond",reply).body()).isEqualTo(responded.body());
+    assertError(recommend(peer,"POST","/"+id+"/respond","{\"response\":\"Different\"}"),409,"recommendation.already_responded");
+    assertThat(recommend(owner,"GET","/unread-count",null).body().required("count").asInt()).isEqualTo(1);
+    assertThat(recommend(owner,"POST","/"+id+"/read",null).status()).isEqualTo(204);
+    assertThat(recommend(owner,"GET","/unread-count",null).body().required("count").asInt()).isZero();
+    for(int i=0;i<4;i++)assertThat(recommend(owner,"POST","",recBody(handle,"TV",200+i)).status()).isEqualTo(201);
+    assertError(recommend(owner,"POST","",movie),429,"recommendation.rate_limit");
+    var page=recommend(owner,"GET","?direction=OUTGOING&limit=2",null).body();
+    assertThat(page.required("items").size()).isEqualTo(2);
+    String cursor=page.required("next_cursor").asText();
+    assertThat(cursor).isEqualTo(page.at("/items/1/recommendation_id").asText());
+    var next=recommend(owner,"GET","?direction=OUTGOING&limit=2&after="+cursor,null).body();
+    assertThat(next.required("items").size()).isEqualTo(2);
+    assertThat(next.at("/items/0/recommendation_id").asText()).isNotEqualTo(cursor);
+    String unreplied=page.at("/items/0/recommendation_id").asText();
+    jdbc.update("delete from "+table("ranking_membership_grant")+" where ranking_id=? and user_id=? and capability='READ'",rank,peer.id());
+    assertError(recommend(owner,"POST","",movie),404,"recommendation.not_found");
+    assertError(recommend(peer,"POST","/"+unreplied+"/respond",reply),404,"recommendation.not_found");
+    assertThat(recommend(peer,"GET","?direction=INCOMING",null).body().required("items").size()).isEqualTo(5);
+    assertThat(recommend(outsider,"GET","?direction=INCOMING",null).body().required("items").size()).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from "+table("progression_claim")+" where account_id in (?,?)",Long.class,owner.id(),peer.id())).isZero();
+    assertThat(recommend(null,"GET","?direction=INCOMING",null).status()).isIn(401,403);
+  }
+  @Test void tvSharedMembershipAndConcurrentSenderLimitRemainScoped() throws Exception {
+    var owner=user(false);var peer=user(false);var outside=user(true);
+    var created=recHttp(owner,"POST","/tv/collections","{\"name\":\"Synthetic private TV\",\"admission\":\"OPEN\"}");
+    assertThat(created.status()).isEqualTo(201);
+    String collection=created.body().required("collection_id").asText();
+    assertThat(recHttp(peer,"POST","/tv/collections/"+collection+"/join",null).status()).isEqualTo(204);
+    var rows=recommend(owner,"GET","/recipients",null).body().required("items");
+    assertThat(rows.size()).isEqualTo(1);
+    assertThat(rows.toString()).doesNotContain(collection,"Synthetic private TV",peer.id().toString());
+    UUID handle=UUID.fromString(rows.get(0).required("recipient_id").asText());
+    assertThat(recommend(outside,"GET","/recipients",null).body().required("items").size()).isZero();
+    var requests=new java.util.ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
+    for(int i=0;i<6;i++){
+      final int media=500+i;
+      requests.add(java.util.concurrent.CompletableFuture.supplyAsync(()->{
+        try{return recommend(owner,"POST","",recBody(handle,"TV",media)).status();}
+        catch(Exception e){throw new RuntimeException(e);}
+      }));
+    }
+    var statuses=new ArrayList<Integer>();
+    for(var request:requests)statuses.add(request.get(30,java.util.concurrent.TimeUnit.SECONDS));
+    assertThat(statuses).containsExactlyInAnyOrder(201,201,201,201,201,429);
+    assertThat(recommend(peer,"GET","/unread-count",null).body().required("count").asInt()).isEqualTo(5);
+    assertThat(recommend(peer,"GET","?direction=INCOMING",null).body().required("items").size()).isEqualTo(5);
+  }
+
+  private String recBody(UUID recipient,String media,int tmdb){
+    return JSON.createObjectNode().put("recipient_id",recipient.toString()).put("media_type",media)
+      .put("tmdb_id",tmdb).put("title","Synthetic").put("poster_path","/safe.jpg").put("message","Watch this").toString();
+  }
+  private ApiResponse recommend(Account actor,String method,String suffix,String body)throws Exception{
+    return recHttp(actor,method,"/recommendations"+suffix,body);
+  }
+  private ApiResponse recHttp(Account actor,String method,String path,String body)throws Exception{
+    var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+path))
+      .timeout(Duration.ofSeconds(15)).header("Content-Type","application/json")
+      .method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
+    if(actor!=null)b.header("Authorization","Bearer "+actor.token());
+    return response(http.send(b.build(),HttpResponse.BodyHandlers.ofString()));
+  }
+
   private ApiResponse legacy(Account actor,Account subject,String body) throws Exception {
     var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith/progression/admin/accounts/"+subject.id()+"/legacy-badge"))
       .timeout(Duration.ofSeconds(15)).header("Authorization","Bearer "+actor.token()).header("Content-Type","application/json");
