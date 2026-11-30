@@ -60,6 +60,12 @@ class TvCollectionHttpIT {
           {"id":1001,"episode_number":1,"season_number":1,"show_id":123,"name":"Hidden spoiler","overview":"Hidden plot","still_path":"/spoiler.jpg","runtime":45},
           {"id":1002,"episode_number":2,"season_number":1,"show_id":123,"name":"Hidden spoiler 2"}]}
         """;
+      else if(path.equals("/api/v1/tmdb/tv/124"))response="""
+        {"id":124,"name":"Synthetic second TV","seasons":[{"id":902,"season_number":1,"episode_count":1}]}
+        """;
+      else if(path.equals("/api/v1/tmdb/tv/124/season/1"))response="""
+        {"id":902,"season_number":1,"episodes":[{"id":1003,"episode_number":1,"season_number":1,"show_id":124}]}
+        """;
       else {exchange.sendResponseHeaders(404,-1);exchange.close();return;}
       byte[] bytes=response.getBytes(java.nio.charset.StandardCharsets.UTF_8);
       exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(200,bytes.length);
@@ -170,6 +176,19 @@ class TvCollectionHttpIT {
     expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\"]}",204);
     expect(member,"POST",entryBase+"/episodes/"+second+"/reveal",null,404);
     expect(owner,"POST",entryBase+"/episodes/"+second+"/reveal",null,200);
+    // OWN reveal is a separate current grant, never inferred from ADD_ENTRY or creator identity.
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"ADD_ENTRY\",\"REVEAL_OWN_ENTRY\"]}",204);
+    var ownEntry=expect(member,"POST",base+"/entries/tmdb","{\"tmdb_id\":124}",201).get("entry_id").asText();
+    String ownBase=base+"/entries/"+ownEntry;
+    String ownSeason=expect(member,"GET",ownBase+"/seasons",null,200).get(0).get("season_id").asText();
+    expect(member,"POST",ownBase+"/seasons/"+ownSeason+"/sync",null,204);
+    String ownEpisode=expect(member,"GET",ownBase+"/seasons/"+ownSeason+"/episodes",null,200).get(0).get("episode_id").asText();
+    assertThat(expect(member,"GET",ownBase+"/episodes/"+ownEpisode,null,200).get("can_reveal").asBoolean()).isTrue();
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"ADD_ENTRY\"]}",204);
+    expect(member,"POST",ownBase+"/episodes/"+ownEpisode+"/reveal",null,404);
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"ADD_ENTRY\",\"REVEAL_OWN_ENTRY\"]}",204);
+    expect(member,"POST",ownBase+"/episodes/"+ownEpisode+"/reveal",null,200);
+
 
     String other=create(owner,"Another TV","OPEN"),otherBase=TV+"/"+other;
     expect(member,"GET",otherBase+"/admission",null,200);
