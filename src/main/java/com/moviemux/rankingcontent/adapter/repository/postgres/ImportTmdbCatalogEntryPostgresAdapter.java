@@ -24,15 +24,15 @@ public class ImportTmdbCatalogEntryPostgresAdapter implements ImportTmdbCatalogE
     this.entries = entries;
   }
 
-  @Override public Optional<AddedCatalogEntry> writeExisting(UUID rank, UUID actor, long tmdbId) {
+  @Override public Optional<AddedCatalogEntry> writeExisting(UUID rank, UUID actor, long tmdbId, String entryDescription) {
     entries.requireAdd(rank, actor);
-    return lookup(tmdbId).map(movie -> entries.linkLocked(rank, actor, movie));
+    return lookup(tmdbId).map(movie -> entries.linkLocked(rank, actor, movie, entryDescription));
   }
 
-  @Override public AddedCatalogEntry writeFetched(UUID rank, UUID actor, TmdbMovieCandidate candidate) {
+  @Override public AddedCatalogEntry writeFetched(UUID rank, UUID actor, TmdbMovieCandidate candidate, String entryDescription) {
     entries.requireAdd(rank, actor);
     var found = lookup(candidate.tmdbId());
-    if (found.isPresent()) return entries.linkLocked(rank, actor, found.get());
+    if (found.isPresent()) return entries.linkLocked(rank, actor, found.get(), entryDescription);
 
     UUID newId = UUID.randomUUID();
     // Movie is the canonical table in this installation. A second importer winning either
@@ -54,7 +54,7 @@ public class ImportTmdbCatalogEntryPostgresAdapter implements ImportTmdbCatalogE
     // A fresh snapshot after conflict resolves the TMDB winner. An IMDb conflict on a
     // different canonical row produces only an identity error, never an automatic merge.
     UUID canonical = lookup(candidate.tmdbId()).orElseThrow(CatalogIdentityConflictException::new);
-    return entries.linkLocked(rank, actor, canonical);
+    return entries.linkLocked(rank, actor, canonical, entryDescription);
   }
 
   private Optional<UUID> lookup(long tmdbId) {

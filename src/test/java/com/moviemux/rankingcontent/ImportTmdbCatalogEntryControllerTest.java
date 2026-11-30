@@ -46,14 +46,14 @@ class ImportTmdbCatalogEntryControllerTest {
 
   @Test void acceptedBoundariesReturnOnlyEntryIdWithNoStoreAndUsePrincipal() throws Exception {
     long max=9_007_199_254_740_991L;
-    when(useCase.execute(ACTOR,RANK,1)).thenReturn(new AddedCatalogEntry(ENTRY,true));
-    when(useCase.execute(ACTOR,RANK,max)).thenReturn(new AddedCatalogEntry(ENTRY,false));
+    when(useCase.execute(ACTOR,RANK,1,null)).thenReturn(new AddedCatalogEntry(ENTRY,true));
+    when(useCase.execute(ACTOR,RANK,max,null)).thenReturn(new AddedCatalogEntry(ENTRY,false));
     for (long id:new long[]{1,max}) {
       mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content("{\"tmdb_id\":"+id+"}")
           .header("X-User-Id", UUID.randomUUID()).queryParam("actor",UUID.randomUUID().toString()))
           .andExpect(status().is(id==1?201:200)).andExpect(header().string("Cache-Control","no-store"))
           .andExpect(content().json("{\"entry_id\":\""+ENTRY+"\"}",true));
-      verify(useCase).execute(ACTOR,RANK,id);
+      verify(useCase).execute(ACTOR,RANK,id,null);
     }
     verifyNoMoreInteractions(useCase);
   }
@@ -79,13 +79,13 @@ class ImportTmdbCatalogEntryControllerTest {
   }
 
   @Test void eachCurrentAccountFlagReachesUseCaseOnlyAsDisabled() throws Exception {
-    when(useCase.execute(new RankingActor(USER,false),RANK,1)).thenThrow(new RankingEntriesDeniedException());
+    when(useCase.execute(new RankingActor(USER,false),RANK,1,null)).thenThrow(new RankingEntriesDeniedException());
     for (var principal:List.of(new Principal(USER,false,true,true,true),new Principal(USER,true,false,true,true),
         new Principal(USER,true,true,false,true),new Principal(USER,true,true,true,false))) {
       authenticate(principal);
       expect(PATH,"{\"tmdb_id\":1}",404,"ranking.not_found");
     }
-    verify(useCase,times(4)).execute(new RankingActor(USER,false),RANK,1);
+    verify(useCase,times(4)).execute(new RankingActor(USER,false),RANK,1,null);
     verifyNoMoreInteractions(useCase);
   }
 
@@ -104,9 +104,9 @@ class ImportTmdbCatalogEntryControllerTest {
         new Failure(new DataAccessResourceFailureException("private SQL"),500,"ranking.operation_failed"),
         new Failure(new TransactionSystemException("private tx"),500,"ranking.operation_failed"))) {
       reset(useCase);
-      when(useCase.execute(ACTOR,RANK,1)).thenThrow(test.failure());
+      when(useCase.execute(ACTOR,RANK,1,null)).thenThrow(test.failure());
       expect(PATH,"{\"tmdb_id\":1}",test.status(),test.code());
-      verify(useCase).execute(ACTOR,RANK,1);
+      verify(useCase).execute(ACTOR,RANK,1,null);
       verifyNoMoreInteractions(useCase);
     }
   }

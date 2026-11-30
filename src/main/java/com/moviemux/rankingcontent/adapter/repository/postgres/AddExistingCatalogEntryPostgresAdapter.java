@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,11 +25,14 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
   private record LockedRanking(UUID owner,boolean archived) {}
   private record ExistingEntry(UUID id, boolean removed) {}
   @Override @Transactional(propagation=Propagation.MANDATORY)
-  public AddedCatalogEntry write(UUID rankingId,UUID actorUserId,UUID movieId) {
+  public AddedCatalogEntry write(UUID rankingId,UUID actorUserId,UUID movieId, String entryDescription) {
     requireAdd(rankingId, actorUserId);
-    return linkLocked(rankingId, actorUserId, movieId);
+    return linkLocked(rankingId, actorUserId, movieId, entryDescription);
   }
   void requireAdd(UUID rankingId, UUID actorUserId) {
+    if(requireAddState(rankingId,actorUserId))throw new ArchivedCatalogEntryException();
+  }
+  boolean requireAddState(UUID rankingId, UUID actorUserId) {
     var params=Map.of("ranking",Objects.requireNonNull(rankingId),"actor",Objects.requireNonNull(actorUserId));
     var ranks=jdbc.query("select owner_user_id,archived_at from ranking where id=:ranking for update",params,
         (row,n)->new LockedRanking(row.getObject("owner_user_id",UUID.class),row.getObject("archived_at")!=null));
@@ -44,9 +48,9 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
     if(!rank.owner().equals(actorUserId) && !Boolean.TRUE.equals(jdbc.queryForObject("""
         select exists(select 1 from ranking_membership_grant where ranking_id=:ranking and user_id=:actor and capability='ADD_ENTRY')
         """,params,Boolean.class)))throw new RankingEntriesDeniedException();
-    if(rank.archived())throw new ArchivedCatalogEntryException();
+    return rank.archived();
   }
-  AddedCatalogEntry linkLocked(UUID rankingId, UUID actorUserId, UUID movieId) {
+  AddedCatalogEntry linkLocked(UUID rankingId, UUID actorUserId, UUID movieId, String entryDescription) {
     var params=Map.of("ranking",rankingId,"actor",actorUserId,"movie",Objects.requireNonNull(movieId));
     // No provider call, catalog insert/update, legacy creation usecase, or global notification.
     var movies=jdbc.query("select id from movie where id=:movie for key share",params,(row,n)->row.getObject("id",UUID.class));
@@ -74,13 +78,14 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
     // One statement shares the exact timestamp between entry and first round.
     jdbc.update("""
         with inserted as (
-          insert into ranking_movie_entry(ranking_id,entry_id,movie_id,added_by_author_id,created_at)
-          values (:ranking,:entry,:movie,:author,clock_timestamp())
+          insert into ranking_movie_entry(ranking_id,entry_id,movie_id,added_by_author_id,created_at,entry_description)
+          values (:ranking,:entry,:movie,:author,clock_timestamp(),:description)
           returning ranking_id,entry_id,created_at
         )
         insert into ranking_movie_round(ranking_id,entry_id,round_id,round_number,description,created_at,revealed)
         select ranking_id,entry_id,:round,1,null,created_at,false from inserted
-        """,Map.of("ranking",rankingId,"entry",entry,"movie",movieId,"author",author.authorId(),"round",round));
+        """,new MapSqlParameterSource().addValue("ranking",rankingId).addValue("entry",entry)
+        .addValue("movie",movieId).addValue("author",author.authorId()).addValue("round",round).addValue("description",entryDescription));
     return new AddedCatalogEntry(entry,true);
   }
 }

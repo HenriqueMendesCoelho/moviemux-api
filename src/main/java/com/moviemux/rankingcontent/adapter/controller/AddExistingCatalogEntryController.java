@@ -1,6 +1,7 @@
 package com.moviemux.rankingcontent.adapter.controller;
 
 import com.moviemux.ranking.domain.model.RankingActor;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.usecase.AddExistingCatalogEntryUseCase;
 import java.util.Map;
@@ -26,12 +27,21 @@ public class AddExistingCatalogEntryController {
     if(body==null || body.movieId()==null)throw new InvalidCatalogEntryException();
     var actor=new RankingActor(actorId,principal.isEnabled() && principal.isAccountNonLocked()
         && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
-    var result=useCase.execute(actor,rankingId,body.movieId());
+    var result=useCase.execute(actor,rankingId,body.movieId(),parseDescription(body.entryDescription()));
     return ResponseEntity.status(result.created()?HttpStatus.CREATED:HttpStatus.OK).cacheControl(CacheControl.noStore())
         .body(new EntryResponse(result.entryId()));
   }
-  public record CatalogRequest(UUID movieId) {}
+  public record CatalogRequest(UUID movieId, JsonNode entryDescription) {
+    public CatalogRequest(UUID movieId){this(movieId,null);}
+  }
+  static String parseDescription(JsonNode node){
+    if(node==null||node.isNull())return null;
+    if(!node.isTextual())throw new InvalidEntryDescriptionException();
+    return node.textValue();
+  }
   public record EntryResponse(UUID entryId) {}
+  @ExceptionHandler(InvalidEntryDescriptionException.class)
+  public ResponseEntity<Map<String,String>> invalidDescription(){return error(HttpStatus.BAD_REQUEST,"ranking.invalid_entry_description");}
   @ExceptionHandler(RankingEntriesDeniedException.class)
   public ResponseEntity<Map<String,String>> notFound(){return error(HttpStatus.NOT_FOUND,"ranking.not_found");}
   @ExceptionHandler(ExpiredEntryRecoveryException.class)

@@ -5,6 +5,7 @@ import com.moviemux.ranking.domain.model.RankingActor;
 import com.moviemux.ranking.domain.repository.CheckRankingCatalogEntryAccess;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.model.AddedCatalogEntry;
+import com.moviemux.rankingcontent.domain.model.EntryDescription;
 import com.moviemux.rankingcontent.domain.model.TmdbMovieCandidate;
 import com.moviemux.rankingcontent.domain.port.ImportTmdbCatalogEntry;
 import com.moviemux.rankingcontent.domain.port.TmdbMovieDetailsProvider;
@@ -31,7 +32,7 @@ public class ImportTmdbCatalogEntryUseCaseImpl implements ImportTmdbCatalogEntry
   }
 
   @Override
-  public AddedCatalogEntry execute(RankingActor actor, UUID rankingId, long tmdbId) {
+  public AddedCatalogEntry execute(RankingActor actor, UUID rankingId, long tmdbId, String entryDescription) {
     if (tmdbId < 1 || tmdbId > MAX_TMDB_ID) throw new InvalidTmdbIdException();
     if (actor == null || !actor.accountEnabled() || rankingId == null) throw new RankingEntriesDeniedException();
     try {
@@ -41,13 +42,14 @@ public class ImportTmdbCatalogEntryUseCaseImpl implements ImportTmdbCatalogEntry
     }
     if (!enabled) throw new TmdbImportUnavailableException();
 
+    String description = EntryDescription.normalize(entryDescription);
     // No enclosing transaction: each write owns its short transaction; provider runs between them.
-    var existing = writes.writeExisting(rankingId, actor.userId(), tmdbId);
+    var existing = writes.writeExisting(rankingId, actor.userId(), tmdbId, description);
     if (existing == null) throw new RankingEntriesDeniedException();
     if (existing.isPresent()) return existing.get();
     var candidate = provider.fetch(tmdbId);
     validate(tmdbId, candidate);
-    var added = writes.writeFetched(rankingId, actor.userId(), candidate);
+    var added = writes.writeFetched(rankingId, actor.userId(), candidate, description);
     if (added == null) throw new RankingEntriesDeniedException();
     return added;
   }

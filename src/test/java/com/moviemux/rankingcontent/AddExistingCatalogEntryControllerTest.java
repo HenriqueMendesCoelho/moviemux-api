@@ -37,7 +37,7 @@ class AddExistingCatalogEntryControllerTest {
   private void authenticate(Principal principal){SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(principal,null,"ROLE_ADM"));}
   @Test void responds201ForCreatedAnd200ForIdempotentExistingWithAllowlistedBody() throws Exception {
     for(boolean created:new boolean[]{true,false}) {
-      var mvc=mvc((r,a,m)->new AddedCatalogEntry(entry,created));
+      var mvc=mvc((r,a,m,d)->new AddedCatalogEntry(entry,created));
       mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(body()))
           .andExpect(status().is(created?201:200)).andExpect(header().string("Cache-Control","no-store"))
           .andExpect(content().json("{\"entry_id\":\""+entry+"\"}",true));
@@ -45,18 +45,18 @@ class AddExistingCatalogEntryControllerTest {
   }
   @Test void forgedBodyRolesCreatorAndMetadataCannotReplacePrincipalOrCatalogIdentity() throws Exception {
     var writes=new AtomicInteger();
-    var mvc=mvc((r,a,m)->{assertThat(r).isEqualTo(rank);assertThat(a).isEqualTo(user);assertThat(m).isEqualTo(movie);writes.incrementAndGet();return new AddedCatalogEntry(entry,true);});
+    var mvc=mvc((r,a,m,d)->{assertThat(r).isEqualTo(rank);assertThat(a).isEqualTo(user);assertThat(m).isEqualTo(movie);writes.incrementAndGet();return new AddedCatalogEntry(entry,true);});
     String forged=new ObjectMapper().writeValueAsString(Map.of("movie_id",movie,"user_id",UUID.randomUUID(),"actor_id",UUID.randomUUID(),
         "added_by_author_id",UUID.randomUUID(),"roles",List.of("ADM"),"capabilities",List.of("ADD_ENTRY"),"english_title","Forged","tmdb_id",999));
     mvc.perform(post(path()).header("X-User-Id",UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).content(forged))
         .andExpect(status().isCreated()).andExpect(content().json("{\"entry_id\":\""+entry+"\"}",true));
     assertThat(writes.get()).isEqualTo(1);
-    mvc=mvc((r,a,m)->{throw new RankingEntriesDeniedException();});
+    mvc=mvc((r,a,m,d)->{throw new RankingEntriesDeniedException();});
     mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(forged))
         .andExpect(status().isNotFound()).andExpect(content().json("{\"code\":\"ranking.not_found\"}",true));
   }
   @Test void allFourAccountFlagsAndMissingPrincipalFailBeforePersistence() throws Exception {
-    var mvc=mvc((r,a,m)->{throw new AssertionError("Invalid principal must not write");});
+    var mvc=mvc((r,a,m,d)->{throw new AssertionError("Invalid principal must not write");});
     for(var principal:List.of(new Principal(user,false,true,true,true),new Principal(user,true,false,true,true),
         new Principal(user,true,true,false,true),new Principal(user,true,true,true,false),new Principal(null,true,true,true,true))) {
       authenticate(principal);
@@ -68,7 +68,7 @@ class AddExistingCatalogEntryControllerTest {
     mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isNotFound());
   }
   @Test void missingMalformedAndInvalidMovieIdsReturn400WithoutWriting() throws Exception {
-    var mvc=mvc((r,a,m)->{throw new AssertionError("Invalid body must not write");});
+    var mvc=mvc((r,a,m,d)->{throw new AssertionError("Invalid body must not write");});
     for(String invalid:List.of("", "null", "{}", "{", "{\"movie_id\":null}","{\"movie_id\":\"not-a-uuid\"}","{\"movie_id\":12}"))
       mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(invalid))
           .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"))
@@ -77,20 +77,20 @@ class AddExistingCatalogEntryControllerTest {
         .andExpect(status().isBadRequest()).andExpect(content().json("{\"code\":\"ranking.invalid_catalog_entry\"}",true));
   }
   @Test void archivePersistenceAndTransactionErrorsHaveOnlyStableCodesAndNoStore() throws Exception {
-    var mvc=mvc((r,a,m)->{throw new ArchivedCatalogEntryException();});
+    var mvc=mvc((r,a,m,d)->{throw new ArchivedCatalogEntryException();});
     mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(body()))
         .andExpect(status().isConflict()).andExpect(header().string("Cache-Control","no-store"))
         .andExpect(content().json("{\"code\":\"ranking.archived_read_only\"}",true));
     for(RuntimeException failure:List.of(new org.springframework.dao.DataAccessResourceFailureException("private SQL"),
         new org.springframework.transaction.TransactionSystemException("private transaction"))) {
-      mvc=mvc((r,a,m)->{throw failure;});
+      mvc=mvc((r,a,m,d)->{throw failure;});
       mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(body()))
           .andExpect(status().isInternalServerError()).andExpect(header().string("Cache-Control","no-store"))
           .andExpect(content().json("{\"code\":\"ranking.operation_failed\"}",true));
     }
   }
   @Test void nullBodyInDirectAdapterCallIsInvalidRatherThanWriting() {
-    var controller=new AddExistingCatalogEntryController((a,r,m)->{throw new AssertionError("Must not call use case");});
+    var controller=new AddExistingCatalogEntryController((a,r,m,d)->{throw new AssertionError("Must not call use case");});
     assertThatThrownBy(()->controller.add(rank,null,user,new Principal(user,true,true,true,true))).isInstanceOf(InvalidCatalogEntryException.class);
     assertThatThrownBy(()->controller.add(rank,new AddExistingCatalogEntryController.CatalogRequest(movie),user,null)).isInstanceOf(RankingEntriesDeniedException.class);
   }

@@ -7,7 +7,7 @@ import java.util.UUID;
 
 /** Each write independently revalidates authorization, enablement and recovery under lock. */
 public interface ImportTmdbCatalogEntry {
-  Optional<AddedCatalogEntry> writeExisting(UUID rank, UUID actor, long tmdbId);
+  Optional<AddedCatalogEntry> writeExisting(UUID rank, UUID actor, long tmdbId, String entryDescription);
 
-  AddedCatalogEntry writeFetched(UUID rank, UUID actor, TmdbMovieCandidate candidate);
+  AddedCatalogEntry writeFetched(UUID rank, UUID actor, TmdbMovieCandidate candidate, String entryDescription);
 }
