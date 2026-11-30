@@ -994,3 +994,5 @@ provider availability or TV realtime. This is a partial review candidate,
 not an approved release of all historical series changes. TV membership
 and ownership history protect account deletion pending a separate lifecycle
 workflow. New migration must use the operator and explicit runtime role.
+
+The account projection also includes the highest milestone badge (10–100 by 10, 200–1000 by 100; null below level 10) and separate Legacy medal. Platform admins can read/set Legacy with `GET/PUT /api/monolith/progression/admin/accounts/{accountId}/legacy-badge` and a single boolean `granted`. V32 adds current state and private immutable audit. No medals are assigned by date; awards do not modify XP or access.

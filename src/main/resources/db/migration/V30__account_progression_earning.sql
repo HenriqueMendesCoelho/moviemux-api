@@ -21,6 +21,15 @@ create table progression_navigation_recent (
     awarded_at timestamptz not null,
     primary key(account_id,action,item_id)
 );
+-- The original board may be retained before or after contextual cutover. Reserve its
+-- known canonical activity too; these zero-unit rows never backfill awarded XP.
+insert into progression_claim(account_id,event_kind,item_id,units,policy_version)
+select user_id,'MOVIE_INCLUSION',id,0,'xp-v1'
+from movie where legacy_eligible and user_id is not null on conflict do nothing;
+insert into progression_claim(account_id,event_kind,item_id,units,policy_version)
+select n.user_id,'MOVIE_RATING',n.movie_id,0,'xp-v1'
+from movie_note n join movie m on m.id=n.movie_id
+where m.legacy_eligible on conflict do nothing;
 insert into progression_claim(account_id,event_kind,item_id,units,policy_version)
 select distinct a.account_id,'MOVIE_INCLUSION',e.movie_id,0,'xp-v1'
 from ranking_movie_entry e join ranking_author_identity a

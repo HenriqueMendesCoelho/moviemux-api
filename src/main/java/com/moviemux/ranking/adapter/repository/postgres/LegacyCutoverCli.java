@@ -51,13 +51,13 @@ public final class LegacyCutoverCli {
         || !operatorRole.equals(target.get("actor")) || !operatorRole.equals(target.get("login")))
       throw new IllegalStateException("cutover.target_mismatch");
     var versions = jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class);
-    if (!versions.equals(java.util.stream.IntStream.rangeClosed(1,31).mapToObj(Integer::toString).toList())
+    if (!versions.equals(java.util.stream.IntStream.rangeClosed(1,32).mapToObj(Integer::toString).toList())
         || jdbc.queryForObject("select count(*) from flyway_schema_history where not success", Long.class) != 0)
       throw new IllegalStateException("cutover.schema_version_mismatch");
 
     if (action.equals("status")) {
       var phase = jdbc.queryForObject("select phase from legacy_board_cutover where singleton", String.class);
-      output.println(JSON.writeValueAsString(Map.of("phase", phase, "schemaVersion", 31)));
+      output.println(JSON.writeValueAsString(Map.of("phase", phase, "schemaVersion", 32)));
       return;
     }
     if (!ACK.equals(env.get("MOVIEMUX_CUTOVER_MAINTENANCE_ACK")))
