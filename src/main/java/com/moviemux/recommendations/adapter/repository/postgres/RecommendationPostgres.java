@@ -36,7 +36,7 @@ public class RecommendationPostgres {
    and (r.owner_user_id=peer.user_id or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=peer.user_id and g.capability='READ'))
  )
  """;
- private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy";
+ private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy ";
  private static final String BADGE_JOINS="""
  left join progression_account xp on xp.account_id=u.id
  left join progression_legacy_badge lb on lb.account_id=u.id

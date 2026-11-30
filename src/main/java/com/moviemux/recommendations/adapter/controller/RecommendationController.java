@@ -15,6 +15,8 @@ import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.regex.Pattern;
 import org.springframework.http.*;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
@@ -132,6 +134,11 @@ public class RecommendationController {
    if(req.getQueryString()!=null||req.getContentLengthLong()>0)throw new RecommendationFailure(INVALID_REQUEST);
    try{if(req.getInputStream().read()!=-1)throw new RecommendationFailure(INVALID_REQUEST);}
    catch(IOException e){throw new RecommendationFailure(INVALID_REQUEST);}
+ }
+ @ExceptionHandler({DataAccessException.class,TransactionException.class})
+ public ResponseEntity<Map<String,String>> unavailable(){
+   return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).cacheControl(CacheControl.noStore())
+     .body(Map.of("code","recommendation.operation_failed"));
  }
  @ExceptionHandler(RecommendationFailure.class)
  public ResponseEntity<Map<String,String>> error(RecommendationFailure e){
