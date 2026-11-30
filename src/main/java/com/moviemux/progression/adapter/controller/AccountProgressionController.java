@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.moviemux.progression.domain.exception.ProgressionDeniedException;
+import com.moviemux.progression.domain.exception.InvalidBadgeAcknowledgementException;
 import com.moviemux.progression.domain.model.LevelProgress;
 import com.moviemux.progression.domain.model.LevelBadge;
 import com.moviemux.progression.domain.model.SemanticNavigation;
@@ -58,18 +59,18 @@ public class AccountProgressionController {
     requirePrincipal(id,principal);
     try {
       if(request.getQueryString()!=null || request.getContentLengthLong()>MAX_BODY)
-        throw new InvalidBadgeAcknowledgement();
+        throw new InvalidBadgeAcknowledgementException();
       byte[] bytes=request.getInputStream().readNBytes(MAX_BODY+1);
-      if(bytes.length==0 || bytes.length>MAX_BODY) throw new InvalidBadgeAcknowledgement();
+      if(bytes.length==0 || bytes.length>MAX_BODY) throw new InvalidBadgeAcknowledgementException();
       JsonNode body=BODY.readValue(bytes);
       if(body==null || !body.isObject() || body.size()!=2 || !body.has("highest_level_badge") ||
-          !body.path("legacy_badge").isBoolean()) throw new InvalidBadgeAcknowledgement();
+          !body.path("legacy_badge").isBoolean()) throw new InvalidBadgeAcknowledgementException();
       JsonNode level=body.get("highest_level_badge");
       if(!level.isNull() && (!level.isIntegralNumber() || !level.canConvertToInt()))
-        throw new InvalidBadgeAcknowledgement();
+        throw new InvalidBadgeAcknowledgementException();
       return response(id,progression.acknowledge(id,level.isNull()?null:level.intValue(),
           body.get("legacy_badge").booleanValue()));
-    } catch(IOException | IllegalArgumentException invalid) { throw new InvalidBadgeAcknowledgement(); }
+    } catch(IOException | IllegalArgumentException invalid) { throw new InvalidBadgeAcknowledgementException(); }
   }
 
   private static void requirePrincipal(UUID id,UserDetails principal) {
@@ -107,8 +108,7 @@ public class AccountProgressionController {
       @JsonInclude(JsonInclude.Include.ALWAYS) Integer acknowledgedLevelBadge,boolean acknowledgedLegacyBadge) {}
   @ExceptionHandler(ProgressionDeniedException.class)
   public ResponseEntity<Map<String,String>> denied() { return error(HttpStatus.NOT_FOUND,"progression.not_found"); }
-  private static final class InvalidBadgeAcknowledgement extends RuntimeException {}
-  @ExceptionHandler(InvalidBadgeAcknowledgement.class)
+  @ExceptionHandler(InvalidBadgeAcknowledgementException.class)
   public ResponseEntity<Map<String,String>> invalidBadge() { return error(HttpStatus.BAD_REQUEST,"progression.invalid_acknowledgement"); }
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<Map<String,String>> invalid() { return error(HttpStatus.BAD_REQUEST,"progression.invalid_navigation"); }

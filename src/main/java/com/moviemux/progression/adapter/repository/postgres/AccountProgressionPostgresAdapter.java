@@ -108,27 +108,24 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
 
   @Override @Transactional
   public LevelProgress acknowledge(UUID accountId,Integer levelBadge,boolean legacyBadge) {
-    if((levelBadge==null && !legacyBadge) || (levelBadge!=null &&
-        !levelBadge.equals(LevelBadge.highest(levelBadge.longValue()))))
-      throw new IllegalArgumentException("Invalid badge acknowledgement");
+    BadgeAcknowledgement.validateSelection(levelBadge,legacyBadge);
     requireEnabled(accountId);
     lockAccount(accountId);
     var value=snapshot(accountId);
-    Integer earned=LevelBadge.highest(value.level());
-    if(levelBadge!=null && (earned==null || levelBadge>earned))
-      throw new IllegalArgumentException("Badge not earned");
     var previous=readAcknowledgement(accountId);
+    boolean currentlyGranted=false;
     if(legacyBadge && !previous.acknowledgedLegacyBadge()) {
       var granted=jdbc.queryForList("""
           select granted from progression_legacy_badge where account_id=:account for share
           """,Map.of("account",accountId),Boolean.class);
-      if(granted.isEmpty() || !granted.getFirst()) throw new IllegalArgumentException("Badge not earned");
+      currentlyGranted=!granted.isEmpty() && granted.getFirst();
     }
+    var next=previous.advance(levelBadge,legacyBadge,LevelBadge.highest(value.level()),currentlyGranted);
     var params=new HashMap<String,Object>();params.put("account",accountId);
-    params.put("level",levelBadge);params.put("legacy",legacyBadge);
+    params.put("level",next.acknowledgedLevelBadge());params.put("legacy",next.acknowledgedLegacyBadge());
     jdbc.update("""
-        update progression_account set acknowledged_level_badge=greatest(acknowledged_level_badge,cast(:level as integer)),
-          acknowledged_legacy_badge=acknowledged_legacy_badge or :legacy where account_id=:account
+        update progression_account set acknowledged_level_badge=cast(:level as integer),
+          acknowledged_legacy_badge=:legacy where account_id=:account
         """,params);
     return value;
   }
