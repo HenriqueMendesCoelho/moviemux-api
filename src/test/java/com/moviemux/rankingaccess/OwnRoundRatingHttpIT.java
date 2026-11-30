@@ -446,6 +446,20 @@ class OwnRoundRatingHttpIT {
     assertThat(statuses).containsExactlyInAnyOrder(201,201,201,201,201,429);
     assertThat(recommend(peer,"GET","/unread-count",null).body().required("count").asInt()).isEqualTo(5);
     assertThat(recommend(peer,"GET","?direction=INCOMING",null).body().required("items").size()).isEqualTo(5);
+    // A second mutually shared scope does not disclose duplicate account identities.
+    UUID film=ranking(owner,"PRIVATE");membership(film,peer,"READ");
+    assertThat(recommend(owner,"GET","/recipients",null).body().required("items").size()).isEqualTo(1);
+    // Distinct recipients still share a single daily sender budget.
+    for(int j=0;j<4;j++){
+      var other=user(false);
+      assertThat(recHttp(other,"POST","/tv/collections/"+collection+"/join",null).status()).isEqualTo(204);
+      UUID otherHandle=jdbc.queryForObject("select membership_id from "+table("tv_collection_membership")+
+          " where collection_id=? and user_id=?",UUID.class,UUID.fromString(collection),other.id());
+      if(j<3)for(int i=0;i<5;i++)
+        assertThat(recommend(owner,"POST","",recBody(otherHandle,"TV",700+j*10+i)).status()).isEqualTo(201);
+      else assertError(recommend(owner,"POST","",recBody(otherHandle,"TV",799)),429,"recommendation.rate_limit");
+    }
+    assertThat(recommend(owner,"GET","?direction=OUTGOING&limit=50",null).body().required("items").size()).isEqualTo(20);
   }
 
   private String recBody(UUID recipient,String media,int tmdb){
