@@ -785,6 +785,25 @@ reset or reopen rounds. Archived or removed resources cannot be mutated.
 No notifications, activity or XP are emitted. V14 is additive; migration
 rehearsal and operational release remain separate from this implementation.
 
+### Manual round disclosure (V26)
+
+Current collection owners have inherent permission; active members with READ
+may independently hold `REVEAL_OWN_ENTRY` (only films added by that account)
+or `REVEAL_ENTRY` (any entry in that collection). Authorship or ADD_ENTRY
+alone no longer implies permission. V26 grants OWN once to existing active
+READ+ADD_ENTRY contributors, and both to existing members with all previous
+capabilities. Future explicit capability replacement can revoke either;
+global administrator status does not bypass collection scope.
+
+`POST /movies/collections/{rankingId}/entries/{entryId}/rounds/{roundId}/reveal`
+(alias /rankings) accepts an empty body and returns the authoritative
+`{round_id,round_number,revealed:true}` no-store receipt. It is irreversible
+and idempotent. Current authorization, scope, archive, and live entry are
+rechecked under locks. Legacy unknown null remains unknown; no hidden vote
+participation is disclosed. Contextual library rounds and latest_round
+provide `can_reveal` as a private current hint only. Existing automatic
+30-minute disclosure is unchanged.
+
 ### Default round disclosure on detail
 
 Authenticated `GET /movies/collections/{rankingId}/entries/{entryId}/rounds/{roundId}`

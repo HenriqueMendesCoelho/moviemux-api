@@ -15,7 +15,7 @@ public final class CollectionLibraryHttpDto {
  public record Card(UUID entryId,UUID movieId,Long tmdbId,String originalTitle,String englishTitle,String portugueseTitle,
      String urlImage,LocalDate releaseDate,Integer runtime,OffsetDateTime createdAt,String ratingTotal,String ratingVotes,boolean partial,long roundCount){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
- public record Round(UUID roundId,long number,String description,OffsetDateTime createdAt,OffsetDateTime updatedAt,Boolean revealed){}
+ public record Round(UUID roundId,long number,String description,OffsetDateTime createdAt,OffsetDateTime updatedAt,Boolean revealed,boolean canReveal){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
  public record Page(List<Card> items,long total,List<Genre> genres){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -30,5 +30,5 @@ public final class CollectionLibraryHttpDto {
  public static RoundPage rounds(CollectionLibraryView.RoundPage x){return new RoundPage(x.items().stream().map(CollectionLibraryHttpDto::round).toList(),x.nextCursor());}
  private static Card card(CollectionLibraryView.Card x){return new Card(x.entryId(),x.movieId(),x.tmdbId(),x.originalTitle(),x.englishTitle(),x.portugueseTitle(),x.urlImage(),x.releaseDate(),x.runtime(),x.createdAt(),x.ratingTotal(),x.ratingVotes(),x.partial(),x.roundCount());}
  private static Genre genre(CollectionLibraryView.Genre x){return new Genre(x.id(),x.name(),x.tmdbId());}
- private static Round round(CollectionLibraryView.RoundPreview x){return new Round(x.roundId(),x.number(),x.description(),x.createdAt(),x.updatedAt(),x.revealed());}
+ private static Round round(CollectionLibraryView.RoundPreview x){return new Round(x.roundId(),x.number(),x.description(),x.createdAt(),x.updatedAt(),x.revealed(),x.canReveal());}
 }

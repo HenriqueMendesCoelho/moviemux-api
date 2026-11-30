@@ -97,7 +97,7 @@ Required environment variables (use a protected local env file, never commit it)
 - `MOVIEMUX_CUTOVER_PLAN` (exact single-line reviewed JSON emitted by preview; required only for apply)
 
 Commands use the exact same binding and credentials throughout. The wrapper
-checks target database/schema/effective and login role, exact successful V1–V25
+checks target database/schema/effective and login role, exact successful V1–V26
 Flyway history, and explicit operator/runtime separation before fencing or applying.
 The primitive additionally validates each runtime login's effective privileges.
 

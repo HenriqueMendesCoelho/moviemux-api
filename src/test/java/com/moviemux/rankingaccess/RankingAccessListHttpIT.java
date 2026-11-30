@@ -1105,6 +1105,67 @@ class RankingAccessListHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from ranking_movie_round",Long.class)).isEqualTo(1);
   }
 
+  @Test void manualRoundRevealChecksIndependentOwnAndAnyGrantsAndCurrentScope() throws Exception {
+    var owner=user(false);var creator=user(false);var ownOther=user(false);var moderator=user(false);var outsider=user(true);
+    UUID rank=ranking(owner,"PRIVATE"), other=ranking(owner,"PRIVATE"), film=UUID.randomUUID();
+    membership(rank,creator,"READ","ADD_ENTRY","REVEAL_OWN_ENTRY");
+    membership(rank,ownOther,"READ","REVEAL_OWN_ENTRY");
+    membership(rank,moderator,"READ","REVEAL_ENTRY");
+    jdbc.update("insert into movie(id,created_at,description,director,english_title,portuguese_title) values (?,now(),'Synthetic','Director','Reveal film','Filme')",film);
+    String base=COLLECTIONS+"/"+rank;
+    var add=rankingJsonAction(creator,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",film.toString()));
+    assertThat(add.status()).isEqualTo(201);
+    UUID entry=UUID.fromString(add.body().required("entry_id").asText());
+    UUID round=jdbc.queryForObject("select round_id from ranking_movie_round where ranking_id=? and entry_id=?",UUID.class,rank,entry);
+    String reveal=base+"/entries/"+entry+"/rounds/"+round+"/reveal", detail=base+"/library/"+entry;
+    for(var actor:List.of(owner,creator,moderator))
+      assertThat(request(detail,actor.token(),Map.of()).body().at("/latest_round/can_reveal").asBoolean()).isTrue();
+    assertThat(request(detail,ownOther.token(),Map.of()).body().at("/latest_round/can_reveal").asBoolean()).isFalse();
+    assertThat(request(detail,outsider.token(),Map.of()).status()).isEqualTo(404);
+    assertThat(request(base+"/library/"+entry+"/rounds",creator.token(),Map.of()).body().at("/items/0/can_reveal").asBoolean()).isTrue();
+    assertThat(rankingJsonAction(owner,"POST",reveal,JSON.createObjectNode()).status()).isEqualTo(400);
+    assertThat(manualReveal(owner,reveal+"?x=1").statusCode()).isEqualTo(400);
+    assertThat(manualReveal(ownOther,reveal).statusCode()).isEqualTo(404);
+    assertThat(manualReveal(outsider,reveal).statusCode()).isEqualTo(404);
+    assertThat(manualReveal(moderator,COLLECTIONS+"/"+other+"/entries/"+entry+"/rounds/"+round+"/reveal").statusCode()).isEqualTo(404);
+    assertThat(jdbc.queryForObject("select revealed from ranking_movie_round where round_id=?",Boolean.class,round)).isFalse();
+    jdbc.update("delete from ranking_membership_grant where ranking_id=? and user_id=? and capability='REVEAL_OWN_ENTRY'",rank,creator.id());
+    assertThat(manualReveal(creator,reveal).statusCode()).isEqualTo(404);
+    assertThat(request(detail,creator.token(),Map.of()).body().at("/latest_round/can_reveal").asBoolean()).isFalse();
+    assertThat(rankingJsonAction(creator,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",film.toString())).status()).isEqualTo(200);
+    assertThat(manualReveal(creator,reveal).statusCode()).isEqualTo(404);
+    var receipt=manualReveal(moderator,reveal);
+    assertThat(receipt.statusCode()).isEqualTo(200);
+    var json=JSON.readTree(receipt.body());
+    assertThat(fields(json)).containsExactlyInAnyOrder("round_id","round_number","revealed");
+    assertThat(json.required("revealed").asBoolean()).isTrue();
+    assertThat(JSON.readTree(manualReveal(owner,reveal).body())).isEqualTo(json);
+    assertThat(request(detail,moderator.token(),Map.of()).body().at("/latest_round/can_reveal").asBoolean()).isFalse();
+    UUID hidden=seedRound(rank,entry,2,false,0);
+    String second=base+"/entries/"+entry+"/rounds/"+hidden+"/reveal";
+    jdbc.update("insert into ranking_membership_grant(ranking_id,user_id,capability) values (?,?,'REVEAL_OWN_ENTRY')",rank,creator.id());
+    assertThat(manualReveal(creator,second).statusCode()).isEqualTo(200);
+    UUID unknown=seedRound(rank,entry,3,null,0);
+    assertThat(manualReveal(owner,base+"/entries/"+entry+"/rounds/"+unknown+"/reveal").statusCode()).isEqualTo(409);
+    assertThat(jdbc.queryForObject("select revealed from ranking_movie_round where round_id=?",Boolean.class,unknown)).isNull();
+    UUID removed=seedRound(rank,entry,4,false,0);
+    jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),rank,entry);
+    assertThat(manualReveal(owner,base+"/entries/"+entry+"/rounds/"+removed+"/reveal").statusCode()).isEqualTo(404);
+    jdbc.update("update ranking_movie_entry set removed_at=null,removal_token=null where ranking_id=? and entry_id=?",rank,entry);
+    UUID archived=seedRound(rank,entry,5,false,0);
+    String archivedPath=base+"/entries/"+entry+"/rounds/"+archived+"/reveal";
+    jdbc.update("update ranking set archived_at=now() where id=?",rank);
+    assertThat(manualReveal(owner,archivedPath).statusCode()).isEqualTo(409);
+    assertThat(request(detail,owner.token(),Map.of()).body().at("/latest_round/can_reveal").asBoolean()).isFalse();
+    assertThat(jdbc.queryForObject("select revealed from ranking_movie_round where round_id=?",Boolean.class,archived)).isFalse();
+  }
+
+  private HttpResponse<String> manualReveal(Account account,String path) throws Exception {
+    return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+path))
+        .timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+account.token())
+        .POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
+  }
+
   @Test void contextualEntryDescriptionIsOptionalScopedAndOnlyExplicitEditReplacesIt() throws Exception {
     var owner=user(false);var creator=user(false);var unrelated=user(false);var outsider=user(true);
     UUID rank=ranking(owner,"PRIVATE"), otherRank=ranking(owner,"PRIVATE"), movie=UUID.randomUUID();

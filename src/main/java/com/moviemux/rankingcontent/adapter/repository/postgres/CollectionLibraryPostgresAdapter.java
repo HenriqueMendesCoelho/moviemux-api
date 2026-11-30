@@ -44,6 +44,16 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
         from filtered f left join score s on s.entry_id=f.entry_id
       )
       """;
+  private static final String ROUND_PROJECTION="""
+      select t.round_id,t.round_number,t.description,t.created_at,t.updated_at,t.revealed,
+        (t.revealed is false and r.archived_at is null and
+      """+ManuallyRevealRoundPostgresAdapter.ENTITLEMENT+"""
+        ) as can_reveal
+      from ranking_movie_round t join ranking_movie_entry e on e.ranking_id=t.ranking_id and e.entry_id=t.entry_id
+      join ranking r on r.id=e.ranking_id
+      left join ranking_author_identity a on a.ranking_id=e.ranking_id and a.author_id=e.added_by_author_id
+      where t.ranking_id=:collection and t.entry_id=:entry and e.removed_at is null
+      """;
   private boolean allowed(Map<String,Object> params){
     return Boolean.TRUE.equals(jdbc.queryForObject("select exists ("+ALLOWED+")",params,Boolean.class));
   }
@@ -105,9 +115,9 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
     var f=films.getFirst();params.put("movie",f.film().movieId());
     var genres=jdbc.query("select distinct g.id,g.name,g.tmdb_id from movies_genres mg join movie_genre g on g.id=mg.genre_id where mg.movie_id=:movie order by g.name,g.id",params,(rs,n)->genre(rs));
     boolean repeat=Boolean.TRUE.equals(jdbc.queryForObject("select repeat_rounds_enabled from ranking where id=:collection",params,Boolean.class));
-    var latest=jdbc.query("select round_id,round_number,description,created_at,updated_at,revealed from ranking_movie_round where ranking_id=:collection and entry_id=:entry order by round_number desc limit 1",params,
+    var latest=jdbc.query(ROUND_PROJECTION+" order by t.round_number desc limit 1",params,
         (rs,n)->new RoundPreview(rs.getObject("round_id",UUID.class),rs.getLong("round_number"),rs.getString("description"),
-            rs.getObject("created_at",OffsetDateTime.class),rs.getObject("updated_at",OffsetDateTime.class),rs.getObject("revealed",Boolean.class)))
+            rs.getObject("created_at",OffsetDateTime.class),rs.getObject("updated_at",OffsetDateTime.class),rs.getObject("revealed",Boolean.class),rs.getBoolean("can_reveal")))
         .stream().findFirst().orElse(null);
     var creator=jdbc.query("""
         select coalesce(m.membership_id,a.deleted_public_code) public_code,
@@ -133,12 +143,11 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
   @Override public Optional<RoundPage> rounds(UUID collection,UUID actor,UUID entry,Long before,int limit){
     var params=scope(collection,actor);params.put("entry",entry);params.put("before",before);params.put("maxRows",limit+1);
     if(!allowed(params)||!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from ranking_movie_entry where ranking_id=:collection and entry_id=:entry and removed_at is null)",params,Boolean.class)))return Optional.empty();
-    var items=jdbc.query("""
-        select round_id,round_number,description,created_at,updated_at,revealed from ranking_movie_round
-        where ranking_id=:collection and entry_id=:entry and (cast(:before as bigint) is null or round_number<cast(:before as bigint))
-        order by round_number desc limit :maxRows
+    var items=jdbc.query(ROUND_PROJECTION+"""
+        and (cast(:before as bigint) is null or t.round_number<cast(:before as bigint))
+        order by t.round_number desc limit :maxRows
         """,params,(rs,n)->new RoundPreview(rs.getObject("round_id",UUID.class),rs.getLong("round_number"),rs.getString("description"),
-            rs.getObject("created_at",OffsetDateTime.class),rs.getObject("updated_at",OffsetDateTime.class),rs.getObject("revealed",Boolean.class)));
+            rs.getObject("created_at",OffsetDateTime.class),rs.getObject("updated_at",OffsetDateTime.class),rs.getObject("revealed",Boolean.class),rs.getBoolean("can_reveal")));
     Long next=items.size()>limit?items.get(limit-1).number():null;
     return Optional.of(new RoundPage(items.subList(0,Math.min(limit,items.size())),next));
   }

@@ -21,7 +21,9 @@ public final class CollectionLibraryView {
   public record Page(List<Card> items, long total, List<Genre> genres) {
     public Page { items=List.copyOf(items); genres=List.copyOf(genres); }
   }
-  public record RoundPreview(UUID roundId,long number,String description,OffsetDateTime createdAt,OffsetDateTime updatedAt,Boolean revealed) {}
+  public record RoundPreview(UUID roundId,long number,String description,OffsetDateTime createdAt,OffsetDateTime updatedAt,Boolean revealed,boolean canReveal) {
+    public RoundPreview(UUID roundId,long number,String description,OffsetDateTime createdAt,OffsetDateTime updatedAt,Boolean revealed){this(roundId,number,description,createdAt,updatedAt,revealed,false);}
+  }
   public record RoundPage(List<RoundPreview> items,Long nextCursor) { public RoundPage {items=List.copyOf(items);} }
   public record Detail(Card film, String description, String director, String imdbId,
       String portugueseUrlTrailer, String englishUrlTrailer, List<Genre> genres, boolean repeatRoundsEnabled, RoundPreview latestRound,
