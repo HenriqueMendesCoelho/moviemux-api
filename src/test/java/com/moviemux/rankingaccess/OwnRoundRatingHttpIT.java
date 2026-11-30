@@ -88,6 +88,7 @@ class OwnRoundRatingHttpIT {
     for (String name : List.of("kit.url", "mail.url", "socket.io.api.url", "discord.webhook.url"))
       properties.add(name, () -> stubUrl);
     properties.add("scheduling.enabled", () -> false);
+    properties.add("ranking.creation.max-owned", () -> "300");
     properties.add("send.mail", () -> false);
     properties.add("discord.webhook.execute", () -> false);
     properties.add("discord.webhook.update", () -> false);
