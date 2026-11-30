@@ -4,6 +4,7 @@ import com.moviemux.ranking.domain.model.RankingActor;
 import com.moviemux.rankingcontent.domain.exception.RankingEntriesDeniedException;
 import com.moviemux.rankingcontent.domain.exception.InvalidCatalogEntryException;
 import com.moviemux.rankingcontent.domain.model.AddedCatalogEntry;
+import com.moviemux.rankingcontent.domain.model.EntryDescription;
 import com.moviemux.rankingcontent.domain.port.AddExistingCatalogEntry;
 import com.moviemux.rankingcontent.domain.usecase.AddExistingCatalogEntryUseCase;
 import java.util.Objects;
@@ -17,10 +18,10 @@ import org.springframework.transaction.annotation.Isolation;
 public class AddExistingCatalogEntryUseCaseImpl implements AddExistingCatalogEntryUseCase {
   private final AddExistingCatalogEntry entries;
   public AddExistingCatalogEntryUseCaseImpl(AddExistingCatalogEntry entries) { this.entries=Objects.requireNonNull(entries); }
-  @Override public AddedCatalogEntry execute(RankingActor actor, UUID rankingId, UUID movieId) {
+  @Override public AddedCatalogEntry execute(RankingActor actor, UUID rankingId, UUID movieId, String entryDescription) {
     if(actor==null || !actor.accountEnabled() || rankingId==null) throw new RankingEntriesDeniedException();
     if(movieId==null) throw new InvalidCatalogEntryException();
-    var result=entries.write(rankingId,actor.userId(),movieId);
+    var result=entries.write(rankingId,actor.userId(),movieId,EntryDescription.normalize(entryDescription));
     if(result==null) throw new RankingEntriesDeniedException();
     return result;
   }

@@ -97,7 +97,7 @@ Required environment variables (use a protected local env file, never commit it)
 - `MOVIEMUX_CUTOVER_PLAN` (exact single-line reviewed JSON emitted by preview; required only for apply)
 
 Commands use the exact same binding and credentials throughout. The wrapper
-checks target database/schema/effective and login role, exact successful V1–V24
+checks target database/schema/effective and login role, exact successful V1–V25
 Flyway history, and explicit operator/runtime separation before fencing or applying.
 The primitive additionally validates each runtime login's effective privileges.
 
@@ -138,4 +138,4 @@ integration never fall back to the instance webhook.
 
 For contextual delivery, set `MOVIEMUX_COLLECTION_DISCORD_ENABLED=true` on the runtime only after the migration and explicit import. The runtime property is disabled by default. Each outbound creation persists a reservation before dispatch; if the process dies or a response is uncertain, it will not blindly recreate a message. Inspect the pending reservation with operator-only database access and reconcile the destination before any deliberate reset. Ordinary edits never clear an uncertain creation reservation; rotating or disconnecting a provider retires the revision. Transferring collection ownership disconnects integrations so the new owner must configure the intended destination.
 
-For V24 grant runtime role SELECT, INSERT, UPDATE, DELETE on ranking_movie_rating_recovery; recovery expiry is author-only and cleanup is bounded. Test restore and expiry in isolated rehearsal.
+V23 and V24 grant SELECT, INSERT, UPDATE, DELETE on their new tables to the existing moviemux_runtime role. V25 adds only nullable ranking_movie_entry.entry_description and the corresponding column-level SELECT, INSERT, UPDATE grant. Verify the exact runtime role exists before migration and its effective privileges afterward; do not broaden them or rerun the legacy cutover for these additive upgrades. Recovery expiry is author-only and cleanup is bounded. Test migration, restore and expiry in isolated rehearsal.

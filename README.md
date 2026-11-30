@@ -356,14 +356,28 @@ mutation. TMDB search remains a separate read-only provider endpoint that a
 client may compose into one search experience; neither search imports
 automatically. Manual administration is separate from adding to a Collection.
 
-`POST /movies/collections/{rankingId}/entries/catalog` accepts only an authoritative
-`movie_id` referring to an existing global catalog record. Current ADD_ENTRY or
+`POST /movies/collections/{rankingId}/entries/catalog` accepts an authoritative
+`movie_id` referring to an existing global catalog record and optional contextual
+`entry_description`. Current ADD_ENTRY or
 ownership is revalidated under locks; global ADM is not an override. A new entry
 gets a separate first round with hidden votes and its own creation time. Response
 is `{entry_id}` with201 for creation or200 for an existing entry. Retry does not
 open another round, change creator, reveal votes or refresh metadata. Archived
 rankings reject the write. The transaction creates no global movie, notifications
 or XP; rollback also removes any newly allocated contextual author identity.
+
+Optional contextual entry description (V25): both existing-catalog and TMDB
+addition accept nullable `entry_description` (up to 500 Unicode code points,
+blank becomes null) alongside their authoritative ID. Only first creation
+stores it; retry, re-add and recovery preserve the original note. It is separate
+from the canonical movie synopsis and any round description. Authenticated
+collection detail includes `entry_description` and
+`can_edit_entry_description`. To edit explicitly, use
+`PUT /movies/collections/{rankingId}/entries/{entryId}/description` with
+`{"entry_description":"Cinema"}` or null to clear. The current owner, or the
+original active contributor with READ and ADD_ENTRY, may edit an active entry
+in a nonarchived collection. The same permissions are rechecked under locks;
+public projections do not expose the note.
 
 This is **not full TMDB import**. Creating new catalog rows is blocked from this
 flow because legacy list/detail/statistics still treat `movie` as a global
@@ -730,8 +744,8 @@ while such rows remain present. Direct production catalog writes, backfill and
 cutover require separate operational verification.
 
 `POST /movies/collections/{rankingId}/entries/tmdb` is a private provider import, not a
-legacy writer. The body is only `tmdb_id` (positive JSON integer up to
-9,007,199,254,740,991) and success returns only `entry_id` (201 new entry; 200
+legacy writer. The body is `tmdb_id` (positive JSON integer up to
+9,007,199,254,740,991) plus optional contextual `entry_description`; success returns only `entry_id` (201 new entry; 200
 existing or restored). Canonical matches are reused without refreshing metadata.
 If absent, KIT is resolved outside write locks; ranking authority and deduplication
 are rechecked in the write transaction. New movies are contextual-only, and

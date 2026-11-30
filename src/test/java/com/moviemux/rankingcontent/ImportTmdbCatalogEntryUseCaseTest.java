@@ -49,11 +49,11 @@ class ImportTmdbCatalogEntryUseCaseTest {
 
   @Test void existingCanonicalOrRestoredEntryNeverFetches() {
     var reused=new AddedCatalogEntry(ENTRY,false);
-    when(writes.writeExisting(RANK,USER,MAX)).thenReturn(Optional.of(reused));
+    when(writes.writeExisting(RANK,USER,MAX,null)).thenReturn(Optional.of(reused));
     assertThat(useCase.execute(ACTOR,RANK,MAX)).isSameAs(reused);
     var order=inOrder(access,writes);
     order.verify(access).check(ACTOR,RANK);
-    order.verify(writes).writeExisting(RANK,USER,MAX);
+    order.verify(writes).writeExisting(RANK,USER,MAX,null);
     order.verifyNoMoreInteractions();
     verifyNoInteractions(provider);
   }
@@ -61,29 +61,29 @@ class ImportTmdbCatalogEntryUseCaseTest {
   @Test void verifiedMovieWrittenAfterProviderAndNullableMetadataPreserved() {
     var candidate=movie(ID,null,"🎬".repeat(150),null,null,null,null,null,null,"linha\ntexto",LocalDate.of(2020,1,1),0);
     var created=new AddedCatalogEntry(ENTRY,true);
-    when(writes.writeExisting(RANK,USER,ID)).thenReturn(Optional.empty());
+    when(writes.writeExisting(RANK,USER,ID,null)).thenReturn(Optional.empty());
     when(provider.fetch(ID)).thenReturn(candidate);
-    when(writes.writeFetched(RANK,USER,candidate)).thenReturn(created);
+    when(writes.writeFetched(RANK,USER,candidate,null)).thenReturn(created);
     assertThat(useCase.execute(ACTOR,RANK,ID)).isSameAs(created);
     var order=inOrder(access,writes,provider);
     order.verify(access).check(ACTOR,RANK);
-    order.verify(writes).writeExisting(RANK,USER,ID);
+    order.verify(writes).writeExisting(RANK,USER,ID,null);
     order.verify(provider).fetch(ID);
-    order.verify(writes).writeFetched(RANK,USER,candidate);
+    order.verify(writes).writeFetched(RANK,USER,candidate,null);
     order.verifyNoMoreInteractions();
   }
 
   @Test void expiredOrUnavailableExistingScopeNeverTouchesProvider() {
-    when(writes.writeExisting(RANK,USER,ID)).thenThrow(new ExpiredEntryRecoveryException()).thenReturn(null);
+    when(writes.writeExisting(RANK,USER,ID,null)).thenThrow(new ExpiredEntryRecoveryException()).thenReturn(null);
     assertThatThrownBy(()->useCase.execute(ACTOR,RANK,ID)).isInstanceOf(ExpiredEntryRecoveryException.class);
     assertThatThrownBy(()->useCase.execute(ACTOR,RANK,ID)).isInstanceOf(RankingEntriesDeniedException.class);
-    verify(writes,times(2)).writeExisting(RANK,USER,ID);
+    verify(writes,times(2)).writeExisting(RANK,USER,ID,null);
     verifyNoMoreInteractions(writes);
     verifyNoInteractions(provider);
   }
 
   @Test void invalidOrMismatchedProviderDataNeverReachesWrites() {
-    when(writes.writeExisting(RANK,USER,ID)).thenReturn(Optional.empty());
+    when(writes.writeExisting(RANK,USER,ID,null)).thenReturn(Optional.empty());
     var tooLong="x".repeat(151);
     for (var malformed:Arrays.asList(null, movie(ID+1,null,null,null,null,null,null,null,null,null,null,null),
         movie(ID,"imdb123",null,null,null,null,null,null,null,null,null,null),
@@ -103,11 +103,11 @@ class ImportTmdbCatalogEntryUseCaseTest {
           .isInstanceOfSatisfying(TmdbProviderFailureException.class,
               ex->assertThat(ex.kind()).isEqualTo(TmdbProviderFailureException.Kind.INVALID_RESPONSE));
     }
-    verify(writes,never()).writeFetched(any(),any(),any());
+    verify(writes,never()).writeFetched(any(),any(),any(),any());
   }
 
   @Test void providerFailuresAndFetchedWriteDenialsNeverRetry() {
-    when(writes.writeExisting(RANK,USER,ID)).thenReturn(Optional.empty());
+    when(writes.writeExisting(RANK,USER,ID,null)).thenReturn(Optional.empty());
     for (var failure:List.of(TmdbProviderFailureException.remoteStatus(404),
         TmdbProviderFailureException.remoteStatus(429),TmdbProviderFailureException.transport())) {
       reset(provider);
@@ -116,17 +116,17 @@ class ImportTmdbCatalogEntryUseCaseTest {
       verify(provider).fetch(ID);
       verifyNoMoreInteractions(provider);
     }
-    verify(writes,never()).writeFetched(any(),any(),any());
+    verify(writes,never()).writeFetched(any(),any(),any(),any());
     reset(provider,writes);
     var valid=movie(ID,"tt1234567","Filme",null,null,null,"https://example.org/poster",null,"https://example.org/video",null,null,null);
     when(provider.fetch(ID)).thenReturn(valid);
-    when(writes.writeExisting(RANK,USER,ID)).thenReturn(Optional.empty());
+    when(writes.writeExisting(RANK,USER,ID,null)).thenReturn(Optional.empty());
     var conflict=new CatalogIdentityConflictException();
-    when(writes.writeFetched(RANK,USER,valid)).thenThrow(conflict).thenReturn(null);
+    when(writes.writeFetched(RANK,USER,valid,null)).thenThrow(conflict).thenReturn(null);
     assertThatThrownBy(()->useCase.execute(ACTOR,RANK,ID)).isSameAs(conflict);
     assertThatThrownBy(()->useCase.execute(ACTOR,RANK,ID)).isInstanceOf(RankingEntriesDeniedException.class);
     verify(provider,times(2)).fetch(ID);
-    verify(writes,times(2)).writeFetched(RANK,USER,valid);
+    verify(writes,times(2)).writeFetched(RANK,USER,valid,null);
   }
 
   private static TmdbMovieCandidate movie(long id,String imdb,String pt,String en,String original,String director,String image,

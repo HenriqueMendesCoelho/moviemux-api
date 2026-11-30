@@ -37,27 +37,32 @@ public class ImportTmdbCatalogEntryController {
       throw new RankingEntriesDeniedException();
     var actor = new RankingActor(actorId, principal.isEnabled() && principal.isAccountNonLocked()
         && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
-    var result = useCase.execute(actor, UUID.fromString(rankingId), tmdbId(body));
+    var input = parse(body);
+    var result = useCase.execute(actor, UUID.fromString(rankingId), input.tmdbId(), input.entryDescription());
     return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).cacheControl(CacheControl.noStore())
         .body(new EntryResponse(result.entryId()));
   }
 
-  private long tmdbId(byte[] rawBody) {
+  private record Input(long tmdbId, String entryDescription) {}
+  private Input parse(byte[] rawBody) {
     if (rawBody == null) throw new InvalidTmdbIdException();
     try {
       JsonNode body = BODY.readValue(rawBody);
-      if (body == null || !body.isObject() || body.size() != 1) throw new InvalidTmdbIdException();
+      if (body == null || !body.isObject() || (body.size() != 1 && !(body.size() == 2 && body.has("entry_description")))) throw new InvalidTmdbIdException();
       JsonNode id = body.path("tmdb_id");
       if (!id.isIntegralNumber() || !id.canConvertToLong()) throw new InvalidTmdbIdException();
       long value = id.longValue();
       if (value < 1 || value > ImportTmdbCatalogEntryUseCase.MAX_TMDB_ID) throw new InvalidTmdbIdException();
-      return value;
+      return new Input(value, AddExistingCatalogEntryController.parseDescription(body.get("entry_description")));
     } catch (IOException invalid) {
       throw new InvalidTmdbIdException();
     }
   }
 
   public record EntryResponse(UUID entryId) {}
+
+  @ExceptionHandler(InvalidEntryDescriptionException.class)
+  public ResponseEntity<Map<String, String>> invalidDescription() { return error(HttpStatus.BAD_REQUEST, "ranking.invalid_entry_description"); }
 
   @ExceptionHandler({InvalidTmdbIdException.class, HttpMessageNotReadableException.class})
   public ResponseEntity<Map<String, String>> invalid() { return error(HttpStatus.BAD_REQUEST, "ranking.invalid_tmdb_id"); }

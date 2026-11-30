@@ -1105,6 +1105,83 @@ class RankingAccessListHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from ranking_movie_round",Long.class)).isEqualTo(1);
   }
 
+  @Test void contextualEntryDescriptionIsOptionalScopedAndOnlyExplicitEditReplacesIt() throws Exception {
+    var owner=user(false);var creator=user(false);var unrelated=user(false);var outsider=user(true);
+    UUID rank=ranking(owner,"PRIVATE"), otherRank=ranking(owner,"PRIVATE"), movie=UUID.randomUUID();
+    membership(rank,creator,"READ","ADD_ENTRY");
+    membership(rank,unrelated,"READ","ADD_ENTRY");
+    jdbc.update("insert into movie(id,created_at,description,director,english_title,portuguese_title) values (?,now(),'Canonical synopsis','Director','Film','Filme')",movie);
+    String base=COLLECTIONS+"/"+rank;
+    var add=rankingJsonAction(creator,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()).put("entry_description","  Cinema 🎬  "));
+    assertThat(add.status()).isEqualTo(201);
+    UUID entry=UUID.fromString(add.body().required("entry_id").asText());
+    String detail=base+"/library/"+entry, edit=base+"/entries/"+entry+"/description";
+    var view=request(detail,creator.token(),Map.of());
+    assertThat(view.status()).isEqualTo(200);
+    assertThat(view.body().required("entry_description").asText()).isEqualTo("Cinema 🎬");
+    assertThat(view.body().required("description").asText()).isEqualTo("Canonical synopsis");
+    assertThat(view.body().required("can_edit_entry_description").asBoolean()).isTrue();
+    assertThat(request(detail,owner.token(),Map.of()).body().required("can_edit_entry_description").asBoolean()).isTrue();
+    assertThat(request(detail,unrelated.token(),Map.of()).body().required("can_edit_entry_description").asBoolean()).isFalse();
+    assertThat(request(detail,outsider.token(),Map.of()).status()).isEqualTo(404);
+    var retry=rankingJsonAction(owner,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()).put("entry_description","Retry must not replace"));
+    assertThat(retry.status()).isEqualTo(200);
+    assertThat(retry.body()).isEqualTo(add.body());
+    assertThat(request(detail,owner.token(),Map.of()).body().required("entry_description").asText()).isEqualTo("Cinema 🎬");
+    var other=rankingJsonAction(owner,"POST",COLLECTIONS+"/"+otherRank+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()));
+    assertThat(other.status()).isEqualTo(201);
+    assertThat(request(COLLECTIONS+"/"+otherRank+"/library/"+other.body().required("entry_id").asText(),owner.token(),Map.of()).body().required("entry_description").isNull()).isTrue();
+    var replacement=JSON.createObjectNode().put("entry_description","New context\nsecond line");
+    assertThat(rankingJsonAction(unrelated,"PUT",edit,replacement).status()).isEqualTo(404);
+    assertThat(rankingJsonAction(outsider,"PUT",edit,replacement).status()).isEqualTo(404);
+    assertThat(rankingJsonAction(owner,"PUT",COLLECTIONS+"/"+otherRank+"/entries/"+entry+"/description",replacement).status()).isEqualTo(404);
+    var changed=rankingJsonAction(creator,"PUT",edit,replacement);
+    assertThat(changed.status()).isEqualTo(200);
+    assertThat(changed.body()).isEqualTo(replacement);
+    jdbc.update("delete from ranking_membership_grant where ranking_id=? and user_id=? and capability='ADD_ENTRY'",rank,creator.id());
+    assertThat(request(detail,creator.token(),Map.of()).body().required("can_edit_entry_description").asBoolean()).isFalse();
+    assertThat(rankingJsonAction(creator,"PUT",edit,replacement).status()).isEqualTo(404);
+    var cleared=rankingJsonAction(owner,"PUT",edit,JSON.createObjectNode().putNull("entry_description"));
+    assertThat(cleared.status()).isEqualTo(200);
+    assertThat(cleared.body().required("entry_description").isNull()).isTrue();
+    assertThat(rankingJsonAction(owner,"PUT",edit,JSON.createObjectNode().put("entry_description","x".repeat(501))).status()).isEqualTo(400);
+    assertThat(rankingJsonAction(owner,"PUT",edit,JSON.createObjectNode().put("entry_description",123)).status()).isEqualTo(400);
+    assertThat(rankingJsonAction(owner,"PUT",edit,JSON.createObjectNode().put("entry_description","Preserved on recovery")).status()).isEqualTo(200);
+    jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),rank,entry);
+    assertThat(rankingJsonAction(owner,"PUT",edit,replacement).status()).isEqualTo(404);
+    var restored=rankingJsonAction(owner,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()).put("entry_description","Not an edit"));
+    assertThat(restored.status()).isEqualTo(200);
+    assertThat(restored.body()).isEqualTo(add.body());
+    assertThat(request(detail,owner.token(),Map.of()).body().required("entry_description").asText()).isEqualTo("Preserved on recovery");
+    jdbc.update("update ranking set archived_at=now() where id=?",rank);
+    assertThat(request(detail,owner.token(),Map.of()).body().required("can_edit_entry_description").asBoolean()).isFalse();
+    assertThat(rankingJsonAction(owner,"PUT",edit,replacement).status()).isEqualTo(409);
+    assertThat(rankingJsonAction(unrelated,"PUT",edit,replacement).status()).isEqualTo(404);
+    assertThat(jdbc.queryForObject("select description from movie where id=?",String.class,movie)).isEqualTo("Canonical synopsis");
+    assertThat(jdbc.queryForObject("select count(*) from ranking_movie_round where entry_id=? and description is null",Long.class,entry)).isEqualTo(1);
+    assertThat(TMDB_CALLS.get()).isZero();
+  }
+
+  @Test void tmdbImportStoresEntryDescriptionOnlyOnInitialCreationAndRejectsInvalidBeforeProvider() throws Exception {
+    var owner=user(false);UUID rank=ranking(owner,"PRIVATE"),otherRank=ranking(owner,"PRIVATE");
+    String path=COLLECTIONS+"/"+rank+"/entries/tmdb";
+    var invalid=rankingJsonAction(owner,"POST",path,JSON.createObjectNode().put("tmdb_id",820001).put("entry_description",123));
+    assertThat(invalid.status()).isEqualTo(400);assertThat(TMDB_CALLS.get()).isZero();
+    invalid=rankingJsonAction(owner,"POST",path,JSON.createObjectNode().put("tmdb_id",820001).put("entry_description","🎬".repeat(501)));
+    assertThat(invalid.status()).isEqualTo(400);assertThat(TMDB_CALLS.get()).isZero();
+    var added=rankingJsonAction(owner,"POST",path,JSON.createObjectNode().put("tmdb_id",820001).put("entry_description","  Cinema  "));
+    assertThat(added.status()).isEqualTo(201);assertThat(TMDB_CALLS.get()).isEqualTo(1);
+    UUID entry=UUID.fromString(added.body().required("entry_id").asText());
+    var retry=rankingJsonAction(owner,"POST",path,JSON.createObjectNode().put("tmdb_id",820001).put("entry_description","Different"));
+    assertThat(retry.status()).isEqualTo(200);assertThat(retry.body()).isEqualTo(added.body());
+    var other=rankingJsonAction(owner,"POST",COLLECTIONS+"/"+otherRank+"/entries/tmdb",JSON.createObjectNode().put("tmdb_id",820001).put("entry_description","Other collection"));
+    assertThat(other.status()).isEqualTo(201);assertThat(TMDB_CALLS.get()).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select entry_description from ranking_movie_entry where entry_id=?",String.class,entry)).isEqualTo("Cinema");
+    assertThat(jdbc.queryForObject("select entry_description from ranking_movie_entry where ranking_id=?",String.class,otherRank)).isEqualTo("Other collection");
+    assertThat(jdbc.queryForObject("select description from movie where tmdb_id=820001",String.class)).isNull();
+    assertThat(jdbc.queryForObject("select count(*) from ranking_movie_round where description is not null",Long.class)).isZero();
+  }
+
   @Test void contextualTmdbImportAuthorizesAndReusesWithoutLegacySideEffects() throws Exception {
     var owner = user(true);
     var outsider = user(false);
