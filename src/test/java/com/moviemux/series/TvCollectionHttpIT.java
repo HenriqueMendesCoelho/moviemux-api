@@ -147,6 +147,8 @@ class TvCollectionHttpIT {
     expect(member,"PUT",episode+"/rating/me","{\"score\":0}",200);
     expect(member,"PUT",episode+"/rating/me","{\"score\":0}",200);
     assertThat(jdbc.queryForObject("select count(*) from tv_episode_rating",Integer.class)).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select xp_units from progression_account where account_id=?",Long.class,member.id())).isEqualTo(30L);
+    assertThat(jdbc.queryForObject("select xp_units from progression_account where account_id=?",Long.class,owner.id())).isEqualTo(30L);
     var hidden=expect(member,"GET",episode,null,200);assertThat(hidden.get("own_score").asInt()).isZero();
     assertThat(hidden.get("review_count").isNull()).isTrue();assertThat(hidden.get("total_score").isNull()).isTrue();
     assertThat(hidden.get("average_rating").isNull()).isTrue();
@@ -163,6 +165,8 @@ class TvCollectionHttpIT {
     var shown=expect(member,"GET",episode,null,200);assertThat(shown.get("review_count").asInt()).isEqualTo(2);
     assertThat(shown.get("total_score").asInt()).isEqualTo(8);assertThat(shown.get("average_rating").asDouble()).isEqualTo(4.0);
     assertThat(expect(member,"GET",episode+"/reviews",null,200).get("reviews").size()).isEqualTo(2);
+    expect(member,"PUT",episode+"/rating/me","{\"score\":5}",200);
+    assertThat(jdbc.queryForObject("select xp_units from progression_account where account_id=?",Long.class,member.id())).isEqualTo(30L);
     expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\"]}",204);
     expect(member,"POST",entryBase+"/episodes/"+second+"/reveal",null,404);
     expect(owner,"POST",entryBase+"/episodes/"+second+"/reveal",null,200);
@@ -173,6 +177,9 @@ class TvCollectionHttpIT {
     String otherEntry=attachment(owner,other);
     var independent=expect(member,"GET",otherBase+"/entries/"+otherEntry+"/episodes/"+ep,null,200);
     assertThat(independent.get("revealed").asBoolean()).isFalse();assertThat(independent.get("own_score").isNull()).isTrue();
+    expect(member,"PUT",otherBase+"/entries/"+otherEntry+"/episodes/"+ep+"/rating/me","{\"score\":10}",200);
+    assertThat(jdbc.queryForObject("select xp_units from progression_account where account_id=?",Long.class,member.id())).isEqualTo(30L);
+    assertThat(jdbc.queryForObject("select count(*) from progression_claim where account_id=? and event_kind='EPISODE_RATING'",Long.class,member.id())).isEqualTo(1L);
     expect(owner,"GET",otherBase+"/entries/"+entry+"/episodes/"+ep,null,404); // old entry in new collection
   }
 
