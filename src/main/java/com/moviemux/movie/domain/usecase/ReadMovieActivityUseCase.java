@@ -14,9 +14,11 @@ public class ReadMovieActivityUseCase implements MovieActivityReader {
   @Override
   public Activity read(UUID userId) {
     var facts = repository.read(userId);
-    int displayTime = facts.reviews().stream().mapToInt(review -> review.runtime()).sum();
-    double average =
-        facts.reviews().stream().mapToDouble(review -> review.note()).average().orElse(0);
-    return new Activity(facts.reviews().size(), facts.ownedMovies().size(), displayTime, average);
+    // Historical incomplete records remain stored, but null is not a numerical rating.
+    var rated = facts.reviews().stream().filter(review -> review.note() != null).toList();
+    int displayTime = rated.stream().filter(review -> review.runtime() != null)
+        .mapToInt(review -> review.runtime()).sum();
+    double average = rated.stream().mapToDouble(review -> review.note()).average().orElse(0);
+    return new Activity(rated.size(), facts.ownedMovies().size(), displayTime, average);
   }
 }

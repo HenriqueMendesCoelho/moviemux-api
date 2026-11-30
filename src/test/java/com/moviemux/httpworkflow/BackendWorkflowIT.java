@@ -162,6 +162,49 @@ class BackendWorkflowIT {
   }
 
   @Test
+  void historicalNullNotesAndDurationKeepAuthenticatedProfileAvailableWithoutChangingRows()
+      throws Exception {
+    UUID actor = UUID.fromString(register("Synthetic Actor", "activity-actor@example.test", "", 200)
+        .required("id").asText());
+    String actorToken = login("activity-actor@example.test", PASSWORD);
+    String invite = json("POST", "/restricted/user/invite", null, actorToken, 200)
+        .required("code").asText();
+    UUID other = UUID.fromString(register("Synthetic Other", "activity-other@example.test", invite, 200)
+        .required("id").asText());
+    String otherToken = login("activity-other@example.test", PASSWORD);
+    UUID missingNote = UUID.randomUUID(), zeroNote = UUID.randomUUID(), unknownRuntime = UUID.randomUUID();
+    jdbc.update("insert into movie(id,created_at,english_title,portuguese_title,description,director,user_id,runtime) values "
+        + "(?,now(),'Historical Missing Note','Synthetic','Synthetic','Synthetic',?,90),"
+        + "(?,now(),'Historical Zero','Synthetic','Synthetic','Synthetic',?,80),"
+        + "(?,now(),'Historical Unknown Duration','Synthetic','Synthetic','Synthetic',?,null)",
+        missingNote, actor, zeroNote, other, unknownRuntime, other);
+    jdbc.update("insert into movie_note(movie_id,user_id,created_at,note) values "
+        + "(?,?,now(),null),(?,?,now(),0),(?,?,now(),12),(?,?,now(),8)",
+        missingNote, actor, zeroNote, actor, unknownRuntime, actor, zeroNote, other);
+
+    JsonNode own = get("/user", actorToken, 200);
+    assertThat(own.required("id").asText()).isEqualTo(actor.toString());
+    JsonNode activity = own.required("statistics");
+    assertThat(activity.required("registered_movies").asInt()).isEqualTo(1);
+    assertThat(activity.required("ratings_given").asInt()).isEqualTo(2);
+    assertThat(activity.required("display_time").asInt()).isEqualTo(80);
+    assertThat(activity.required("average_rating_movies").asDouble()).isEqualTo(6);
+    JsonNode separate = get("/user", otherToken, 200).required("statistics");
+    assertThat(separate.required("registered_movies").asInt()).isEqualTo(2);
+    assertThat(separate.required("ratings_given").asInt()).isEqualTo(1);
+    assertThat(separate.required("display_time").asInt()).isEqualTo(80);
+    assertThat(separate.required("average_rating_movies").asDouble()).isEqualTo(8);
+    get("/user", null, 403);
+
+    assertThat(jdbc.queryForObject("select note from movie_note where movie_id=? and user_id=?",
+        Integer.class, missingNote, actor)).isNull();
+    assertThat(jdbc.queryForObject("select runtime from movie where id=?", Integer.class, unknownRuntime))
+        .isNull();
+    assertThat(jdbc.queryForObject("select note from movie_note where movie_id=? and user_id=?",
+        Integer.class, zeroNote, actor)).isZero();
+  }
+
+  @Test
   void signupLoginRolesMoviesRatingsWishlistsAndAccountRemovalKeepTheirHttpContracts()
       throws Exception {
     get("/movie", null, 403);

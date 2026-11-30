@@ -35,15 +35,24 @@ class ActivityContractTest {
   }
 
   @Test
-  void nullRatingIsNotSilentlyDiscarded() {
-    when(repository.read(id)).thenReturn(new Facts(List.of(new Review(null, 90)), List.of()));
-    assertThatThrownBy(() -> useCase.read(id)).isInstanceOf(NullPointerException.class);
+  void missingNotesDoNotInventNumericalRatingOrRatedWatchDuration() {
+    when(repository.read(id)).thenReturn(new Facts(
+        List.of(new Review(null, 90), new Review(null, null)), List.of(id)));
+    assertThat(useCase.read(id)).isEqualTo(new MovieActivityReader.Activity(0, 1, 0, 0));
   }
 
   @Test
-  void nullRuntimeIsNotSilentlyZeroed() {
+  void numericalZeroAndHistoricalScoresRemainCountedWithOnlyKnownDuration() {
+    when(repository.read(id)).thenReturn(new Facts(
+        List.of(new Review(null, 90), new Review(0, 80), new Review(12, null),
+            new Review(-3, 20)), List.of(id)));
+    assertThat(useCase.read(id)).isEqualTo(new MovieActivityReader.Activity(3, 1, 100, 3));
+  }
+
+  @Test
+  void missingRuntimeDoesNotRemoveARealRating() {
     when(repository.read(id)).thenReturn(new Facts(List.of(new Review(8, null)), List.of()));
-    assertThatThrownBy(() -> useCase.read(id)).isInstanceOf(NullPointerException.class);
+    assertThat(useCase.read(id)).isEqualTo(new MovieActivityReader.Activity(1, 0, 0, 8));
   }
 
   @Test
