@@ -18,6 +18,7 @@ class UserLifecycleBehaviorTest {
   @Mock UserRepository repository;
   @Mock com.moviemux.movie.domain.repository.MovieAccountHistory movieHistory;
   @Mock com.moviemux.ranking.domain.repository.RankingAccountHistory rankingHistory;
+  @Mock com.moviemux.series.domain.repository.TvAccountHistory tvHistory;
   @Mock com.moviemux.ranking.domain.repository.RankingAccountInvitationCleanup rankingInvitations;
   @Mock com.moviemux.movie.domain.repository.MovieOwnershipRemoval movieRemoval;
   @Mock com.moviemux.wishlist.domain.repository.WishlistOwnershipRemoval wishlistRemoval;
@@ -42,7 +43,7 @@ class UserLifecycleBehaviorTest {
               };
             },
             movieRemoval,
-            wishlistRemoval, movieHistory, rankingHistory, rankingInvitations);
+            wishlistRemoval, movieHistory, rankingHistory, tvHistory, rankingInvitations);
   }
 
   @InjectMocks CreateInviteUseCaseImpl createInvite;
@@ -54,10 +55,11 @@ class UserLifecycleBehaviorTest {
     UserEntity user = UserEntity.builder().id(id).build();
     when(repository.getReferenceById(id)).thenReturn(user);
     deleteUser.remove(id);
-    InOrder order = inOrder(repository, movieHistory, rankingHistory, rankingInvitations, movieRemoval, wishlistRemoval);
+    InOrder order = inOrder(repository, movieHistory, rankingHistory, tvHistory, rankingInvitations, movieRemoval, wishlistRemoval);
     order.verify(repository).getReferenceById(id);
     order.verify(movieHistory).hasProtectedHistory(id);
     order.verify(rankingHistory).hasProtectedHistory(id);
+    order.verify(tvHistory).hasProtectedHistory(id);
     order.verify(rankingInvitations).removeReferencesTo(id);
     order.verify(movieRemoval).detach(id);
     order.verify(wishlistRemoval).removeOwnedBy(id);
@@ -86,6 +88,14 @@ class UserLifecycleBehaviorTest {
   @Test void anyRankingHistoryStopsEveryDestructivePort() {
     UUID id=UUID.randomUUID();when(repository.getReferenceById(id)).thenReturn(UserEntity.builder().id(id).build());
     when(rankingHistory.hasProtectedHistory(id)).thenReturn(true);
+    assertThatThrownBy(()->deleteUser.remove(id)).isInstanceOf(com.moviemux.user.domain.exception.AccountDeletionRequiresHistoryMigrationException.class);
+    verifyNoInteractions(movieRemoval,wishlistRemoval,rankingInvitations);
+    verify(repository,never()).delete(any(UserEntity.class));
+  }
+
+  @Test void anyTvHistoryStopsEveryDestructivePort() {
+    UUID id=UUID.randomUUID();when(repository.getReferenceById(id)).thenReturn(UserEntity.builder().id(id).build());
+    when(tvHistory.hasProtectedHistory(id)).thenReturn(true);
     assertThatThrownBy(()->deleteUser.remove(id)).isInstanceOf(com.moviemux.user.domain.exception.AccountDeletionRequiresHistoryMigrationException.class);
     verifyNoInteractions(movieRemoval,wishlistRemoval,rankingInvitations);
     verify(repository,never()).delete(any(UserEntity.class));
