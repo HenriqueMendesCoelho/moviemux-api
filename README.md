@@ -967,3 +967,6 @@ attach content or create ratings/watch progress. TV identities and catalog
 storage are independent of film IDs. V29 grants only SELECT/INSERT/UPDATE
 on the three new catalog tables to `moviemux_runtime`; no historical movie
 rows or existing migration files are changed.
+
+### Account progression
+The authenticated `GET /api/monolith/progression/me` returns account XP and level. Qualifying first direct movie rating earns 10 XP, first movie inclusion earns 3 XP; an episode's first independent rating earns 3 XP once the TV rating feature is enabled. Existing history reserves retained claims without awarding XP. Semantic `POST /api/monolith/progression/me/navigation` accepts only validated route actions (0.1 XP, 60 seconds per action/item, maximum 50 XP per UTC day for navigation alone); no generic XP grant, edit or backfill. XP uses integer tenths and an aggregate private projection. Review migration V30 before any deployment.

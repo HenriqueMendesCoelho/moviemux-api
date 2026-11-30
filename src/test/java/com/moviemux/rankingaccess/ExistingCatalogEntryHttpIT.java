@@ -140,6 +140,16 @@ class ExistingCatalogEntryHttpIT {
     assertEntry(post(rank,owner.token(),body(movie(owner))),201);
   }
 
+  @Test void sameCanonicalInclusionAcrossCollectionsOnlyAwardsOnce() throws Exception {
+    var owner=user(false);var actor=user(false);
+    UUID a=ranking(owner,"PRIVATE"),b=ranking(owner,"PRIVATE"),movie=movie(owner);
+    membership(a,actor,"ADD_ENTRY");membership(b,actor,"ADD_ENTRY");
+    assertEntry(post(a,actor.token(),body(movie)),201);
+    assertEntry(post(b,actor.token(),body(movie)),201);
+    assertThat(jdbc.queryForObject("select xp_units from "+table("progression_account")+" where account_id=?",Integer.class,actor.id())).isEqualTo(30);
+    assertThat(jdbc.queryForObject("select count(*) from "+table("progression_claim")+" where account_id=? and event_kind='MOVIE_INCLUSION'",Integer.class,actor.id())).isEqualTo(1);
+  }
+
   @Test void capabilityMembershipAndRankingIsolationAreRevalidatedWithoutAdminOverride() throws Exception {
     var owner=user(false);var member=user(false);var reader=user(false);var inactive=user(false);var admin=user(true);
     UUID a=ranking(owner,"PRIVATE"),b=ranking(admin,"PRIVATE"),movie=movie(owner);

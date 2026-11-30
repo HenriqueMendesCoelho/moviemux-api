@@ -169,6 +169,16 @@ class FlywayMigrationIT {
                             }
                         }
                     }
+                    for (var entry : Map.of("progression_account",List.of("SELECT","INSERT","UPDATE"),
+                            "progression_claim",List.of("SELECT","INSERT"),
+                            "progression_navigation_recent",List.of("SELECT","INSERT","UPDATE","DELETE")).entrySet()) {
+                        for (String privilege : List.of("SELECT","INSERT","UPDATE","DELETE","TRUNCATE","REFERENCES","TRIGGER","SELECT WITH GRANT OPTION")) {
+                            try (var acl=r.executeQuery("select has_table_privilege(current_user,'"+entry.getKey()+"','"+privilege+"')")) {
+                                assertThat(acl.next()).isTrue();
+                                assertThat(acl.getBoolean(1)).as(entry.getKey()+" "+privilege).isEqualTo(entry.getValue().contains(privilege));
+                            }
+                        }
+                    }
                     for (String privilege : List.of("SELECT", "INSERT", "UPDATE")) {
                         try (var acl = r.executeQuery("select has_column_privilege(current_user,'ranking_movie_entry','entry_description','" + privilege + "')")) {
                             assertThat(acl.next()).isTrue();
