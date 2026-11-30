@@ -125,12 +125,15 @@ class CollectionLibraryPersistenceIT {
       assertThat(page.genres()).hasSize(1);
       var filtered=tx.execute(s->service.browse(actor,ranking,new Query("alpha",List.of(genre),Order.ADDED_DESC,1,30,false)));
       assertThat(filtered.items()).extracting(Card::entryId).containsExactly(entryA);
+      jdbc.update("insert into progression_account(account_id,xp_units) values (?,16200)",owner);
+      jdbc.update("insert into progression_legacy_badge(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",owner,owner);
       var reviews=new ReadCollectionRoundReviewsUseCaseImpl(new CollectionRoundReviewsPostgresAdapter(new NamedParameterJdbcTemplate(ds)));
       var disclosed=reviews.read(actor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC);
       assertThat(disclosed.revealed()).isTrue();
       assertThat(disclosed.items()).hasSize(1);
       assertThat(disclosed.items().getFirst().score()).isEqualTo(2);
       assertThat(disclosed.items().getFirst().own()).isTrue();
+      assertThat(disclosed.items().getFirst().progressionBadge()).isEqualTo(new com.moviemux.progression.domain.model.DisplayProgressionBadge(10,true));
       assertThat(disclosed.items().getFirst().publicCode()).isNotEqualTo(owner).isNotEqualTo(author);
       assertThat(reviews.read(actor,ranking,entryA,hidden,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items()).isEmpty();
       assertThat(reviews.own(actor,ranking,entryA,hidden).present()).isTrue();
@@ -146,6 +149,7 @@ class CollectionLibraryPersistenceIT {
       assertThat(detail.addedByDisplayName()).isEqualTo("Synthetic");
       assertThat(detail.addedByPublicCode()).isNotEqualTo(owner).isNotEqualTo(author);
       assertThat(detail.addedByDeleted()).isFalse();
+      assertThat(detail.addedByProgressionBadge()).isEqualTo(new com.moviemux.progression.domain.model.DisplayProgressionBadge(10,true));
       assertThat(detail.latestRound().roundId()).isEqualTo(hidden);
       assertThat(detail.latestRound().number()).isEqualTo(2);
       assertThat(detail.repeatRoundsEnabled()).isFalse();

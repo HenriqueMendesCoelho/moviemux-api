@@ -259,6 +259,9 @@ class ReplaceMemberCapabilitiesHttpIT {
     jdbc.update("update "+table("\"user\"")+" set name=? where id=?","\u00a0  ",manager.id());
     jdbc.update("update "+table("user_statistics")+" set consecutive_failed_login_attempts=10 where user_id=?",blocked.id());
     jdbc.update("update "+table("ranking_membership")+" set active=false where ranking_id=? and user_id=?",rank,inactive.id());
+    jdbc.update("insert into "+table("progression_account")+"(account_id,xp_units) values (?,16200)",member.id());
+    jdbc.update("insert into "+table("progression_legacy_badge")+"(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",member.id(),owner.id());
+    jdbc.update("insert into "+table("progression_legacy_badge")+"(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",blocked.id(),owner.id());
     var snapshot=authorizationRows();
     var path="/movies/collections/"+rank+"/members";
     var legacy="/rankings/"+rank+"/members";
@@ -272,7 +275,7 @@ class ReplaceMemberCapabilitiesHttpIT {
     assertThat(canonical.body().required("next_cursor").isNull()).isTrue();
     var ids=new ArrayList<String>();
     canonical.body().required("items").forEach(row->{
-      assertThat(fields(row)).containsExactlyInAnyOrder("membership_id","display_name","capabilities");
+      assertThat(fields(row)).containsExactlyInAnyOrder("membership_id","display_name","capabilities","progression_badge");
       ids.add(row.required("membership_id").asText());
     });
     UUID local=membershipHandle(rank,member), blockedHandle=membershipHandle(rank,blocked);
@@ -282,6 +285,10 @@ class ReplaceMemberCapabilitiesHttpIT {
         .map(UUID::toString).sorted().toList());
     var memberRow=rosterRow(canonical.body(),local);
     assertThat(memberRow.required("display_name").asText()).isEqualTo("Pessoa de teste");
+    assertThat(memberRow.required("progression_badge").required("highest_level_badge").asInt()).isEqualTo(10);
+    assertThat(memberRow.required("progression_badge").required("legacy_badge").asBoolean()).isTrue();
+    assertThat(rosterRow(canonical.body(),blockedHandle).required("progression_badge").isNull()).isTrue();
+    assertThat(rosterRow(canonical.body(),managerHandle).required("progression_badge").isNull()).isTrue();
     assertThat(memberRow.required("capabilities").toString()).isEqualTo("[\"READ\",\"RATE_OWN\",\"REMOVE_OWN_ENTRY\"]");
     assertThat(rosterRow(canonical.body(),blockedHandle).required("display_name").isNull()).isTrue();
     assertThat(rosterRow(canonical.body(),managerHandle).required("display_name").isNull()).isTrue();

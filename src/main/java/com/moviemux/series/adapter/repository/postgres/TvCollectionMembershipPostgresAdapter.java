@@ -1,4 +1,5 @@
 package com.moviemux.series.adapter.repository.postgres;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import com.moviemux.ranking.domain.repository.CollectionParticipationQuota;
 import com.moviemux.series.domain.exception.TvCollectionDeniedException;
@@ -134,12 +135,14 @@ public class TvCollectionMembershipPostgresAdapter implements TvCollectionMember
   @Override public List<Member> members(UUID collection,UUID actor){
     var scope=access.owner(collection,actor);
     return jdbc.query("""
-      select m.membership_id,m.user_id,case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name
+      select m.membership_id,m.user_id,case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
       from tv_collection_membership m join "user" u on u.id=m.user_id
+      left join progression_account xp on xp.account_id=u.id
+      left join progression_legacy_badge lb on lb.account_id=u.id
       where m.collection_id=:collection and m.active order by m.created_at,m.membership_id limit 300
       """,Map.of("collection",collection),(r,i)->{
       UUID user=r.getObject("user_id",UUID.class);
-      return new Member(r.getObject("membership_id",UUID.class),r.getString("display_name"),scope.owner().equals(user),access.grants(scope,user));
+      return new Member(r.getObject("membership_id",UUID.class),r.getString("display_name"),scope.owner().equals(user),access.grants(scope,user),DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")));
     });
   }
   @Override public void replaceCapabilities(UUID collection,UUID membership,UUID actor,Set<Capability> grants){

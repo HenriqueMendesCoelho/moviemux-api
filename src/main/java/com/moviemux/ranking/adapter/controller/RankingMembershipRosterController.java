@@ -1,4 +1,5 @@
 package com.moviemux.ranking.adapter.controller;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -50,7 +51,7 @@ public class RankingMembershipRosterController {
     var result = roster.list(actor, rank, options.after(), options.limit());
     var items = result.items().stream()
         .map(member -> new MemberResponse(member.membershipId(), member.displayName(),
-            member.capabilities().stream().sorted().toList())).toList();
+            member.capabilities().stream().sorted().toList(), member.progressionBadge())).toList();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PageResponse(items, result.nextCursor()));
   }
 
@@ -130,7 +131,7 @@ public class RankingMembershipRosterController {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record PageResponse(List<MemberResponse> items, UUID nextCursor) {}
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record MemberResponse(UUID membershipId, String displayName, List<RankingCapability> capabilities) {}
+  public record MemberResponse(UUID membershipId, String displayName, List<RankingCapability> capabilities, DisplayProgressionBadge progressionBadge) {}
 
   @ExceptionHandler(RankingAccessDeniedException.class)
   public ResponseEntity<Map<String, String>> notFound() {

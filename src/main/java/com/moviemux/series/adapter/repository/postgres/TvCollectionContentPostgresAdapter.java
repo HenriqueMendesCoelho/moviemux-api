@@ -1,4 +1,5 @@
 package com.moviemux.series.adapter.repository.postgres;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.series.domain.exception.TvCatalogConflictException;
@@ -159,11 +160,13 @@ public class TvCollectionContentPostgresAdapter implements TvCollectionContent {
     var v=currentEpisode(collection,entry,episode,actor,e);
     if(!v.revealed())return new Reviews(false,List.of());
     var rows=jdbc.query("""
-      select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score
+      select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
       from tv_episode_rating n join "user" u on u.id=n.user_id
+      left join progression_account xp on xp.account_id=u.id
+      left join progression_legacy_badge lb on lb.account_id=u.id
       where n.collection_id=:collection and n.entry_id=:entry and n.episode_id=:episode
       order by n.created_at,n.user_id limit 300
-      """,ratingScope(collection,entry,episode,actor,e),(r,i)->new Review(r.getString("display_name"),r.getInt("score")));
+      """,ratingScope(collection,entry,episode,actor,e),(r,i)->new Review(r.getString("display_name"),r.getInt("score"),DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy"))));
     return new Reviews(true,rows);
   }
   @Override public Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score){

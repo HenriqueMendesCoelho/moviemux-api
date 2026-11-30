@@ -1,4 +1,5 @@
 package com.moviemux.rankingcontent.domain.model;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -27,9 +28,10 @@ public final class CollectionLibraryView {
   public record RoundPage(List<RoundPreview> items,Long nextCursor) { public RoundPage {items=List.copyOf(items);} }
   public record Detail(Card film, String description, String director, String imdbId,
       String portugueseUrlTrailer, String englishUrlTrailer, List<Genre> genres, boolean repeatRoundsEnabled, RoundPreview latestRound,
-      String addedByDisplayName, UUID addedByPublicCode, boolean addedByDeleted, String entryDescription, boolean canEditEntryDescription) {
+      String addedByDisplayName, UUID addedByPublicCode, boolean addedByDeleted, String entryDescription, boolean canEditEntryDescription, DisplayProgressionBadge addedByProgressionBadge) {
+    public Detail(Card film,String description,String director,String imdbId,String portugueseUrlTrailer,String englishUrlTrailer,List<Genre> genres,boolean repeatRoundsEnabled,RoundPreview latestRound,String addedByDisplayName,UUID addedByPublicCode,boolean addedByDeleted,String entryDescription,boolean canEditEntryDescription){this(film,description,director,imdbId,portugueseUrlTrailer,englishUrlTrailer,genres,repeatRoundsEnabled,latestRound,addedByDisplayName,addedByPublicCode,addedByDeleted,entryDescription,canEditEntryDescription,null);}
     public Detail(Card film,String description,String director,String imdbId,String portugueseUrlTrailer,String englishUrlTrailer,List<Genre> genres,boolean repeatRoundsEnabled,RoundPreview latestRound,String addedByDisplayName,UUID addedByPublicCode,boolean addedByDeleted){
-      this(film,description,director,imdbId,portugueseUrlTrailer,englishUrlTrailer,genres,repeatRoundsEnabled,latestRound,addedByDisplayName,addedByPublicCode,addedByDeleted,null,false);
+      this(film,description,director,imdbId,portugueseUrlTrailer,englishUrlTrailer,genres,repeatRoundsEnabled,latestRound,addedByDisplayName,addedByPublicCode,addedByDeleted,null,false,null);
     }
     public Detail { genres=List.copyOf(genres); }
   }

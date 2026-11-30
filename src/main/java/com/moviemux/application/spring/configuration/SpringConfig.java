@@ -1,6 +1,9 @@
 package com.moviemux.application.spring.configuration;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.series.domain.model.TvCollections;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
@@ -31,6 +34,9 @@ public class SpringConfig {
 	ObjectMapper objectMapper() {
 		return new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 				.setSerializationInclusion(Include.NON_NULL)
+                .addMixIn(DisplayProgressionBadge.class, BadgeSummarySerialization.class)
+                .addMixIn(TvCollections.Member.class, VisibleIdentitySerialization.class)
+                .addMixIn(TvCollections.Review.class, VisibleIdentitySerialization.class)
 				.setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
 				.registerModule(new JavaTimeModule())
 				.setDateFormat(new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX"))
@@ -38,6 +44,12 @@ public class SpringConfig {
 				.enable(SerializationFeature.WRITE_DATES_WITH_ZONE_ID)
 				.setTimeZone(TimeZone.getTimeZone("America/Sao_Paulo"));
 	}
+
+    @JsonInclude(Include.ALWAYS)
+    private interface BadgeSummarySerialization {}
+    private interface VisibleIdentitySerialization {
+        @JsonInclude(Include.ALWAYS) DisplayProgressionBadge progressionBadge();
+    }
 
 	@Bean
 	@Primary

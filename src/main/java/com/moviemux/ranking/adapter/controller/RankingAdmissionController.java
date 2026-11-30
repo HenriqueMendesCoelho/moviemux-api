@@ -1,5 +1,8 @@
 package com.moviemux.ranking.adapter.controller;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import java.time.OffsetDateTime;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -67,9 +70,9 @@ public class RankingAdmissionController {
     return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
   }
   @GetMapping("/waitlist")
-  public ResponseEntity<List<RankingAdmissionRequests.Request>> list(@PathVariable String rankingId,HttpServletRequest request,
+  public ResponseEntity<List<RequestResponse>> list(@PathVariable String rankingId,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
-    empty(request);return ok(admission.list(uuid(rankingId),actor(id,principal).userId()));
+    empty(request);return ok(admission.list(uuid(rankingId),actor(id,principal).userId()).stream().map(r->new RequestResponse(r.requestId(),r.displayName(),r.requestedAt(),r.progressionBadge())).toList());
   }
   @PostMapping("/waitlist/{requestId}/{decision:approve|reject}")
   public ResponseEntity<Void> decide(@PathVariable String rankingId,@PathVariable String requestId,@PathVariable String decision,
@@ -88,6 +91,8 @@ public class RankingAdmissionController {
     invitations.issueEmail(actor(id,principal),uuid(rankingId),email);
     return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
   }
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record RequestResponse(UUID requestId,String displayName,OffsetDateTime requestedAt,DisplayProgressionBadge progressionBadge) {}
   private record EmailBody(@Email @NotBlank String email) {}
   private static RankingActor actor(UUID id,UserDetails p) {
     if (id==null||p==null||!p.isEnabled()||!p.isAccountNonLocked()||!p.isAccountNonExpired()||!p.isCredentialsNonExpired())

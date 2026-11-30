@@ -1,4 +1,5 @@
 package com.moviemux.ranking.adapter.repository.postgres;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import com.moviemux.ranking.domain.exception.RankingAccessDeniedException;
 import com.moviemux.ranking.domain.model.RankingAdmission;
@@ -103,11 +104,14 @@ public class RankingAdmissionRequestsPostgresAdapter implements RankingAdmission
     owner(rank,actor);
     return jdbc.query("""
         select q.request_id,case when position('@' in u.name)=0 then u.name else 'MovieMux' end as display_name,
-               q.requested_at
+               q.requested_at,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
         from ranking_admission_request q join "user" u on u.id=q.applicant_user_id
+        left join progression_account xp on xp.account_id=u.id
+        left join progression_legacy_badge lb on lb.account_id=u.id
         where q.ranking_id=:rank order by q.requested_at,q.request_id limit 50
         """,Map.of("rank",rank),(r,i)->new Request(r.getObject("request_id",UUID.class),
-        r.getString("display_name"),r.getObject("requested_at",OffsetDateTime.class)));
+        r.getString("display_name"),r.getObject("requested_at",OffsetDateTime.class),
+        DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy"))));
   }
 
   @Override public void decide(UUID rank,UUID actor,UUID request,boolean approve) {

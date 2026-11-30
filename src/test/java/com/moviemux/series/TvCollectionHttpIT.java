@@ -161,7 +161,9 @@ class TvCollectionHttpIT {
     assertThat(expect(member,"GET",episode+"/reviews",null,200).get("reviews").size()).isZero();
     expect(outsider,"GET",episode,null,404);
     expect(member,"POST",episode+"/reveal",null,404);
+    jdbc.update("insert into progression_legacy_badge(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",member.id(),owner.id());
     var roster=expect(owner,"GET",base+"/members",null,200);
+    assertThat(roster.toString()).contains("\"legacy_badge\":true","\"highest_level_badge\":null");
     String handle=null;for(var row:roster)if(!row.get("owned").asBoolean())handle=row.get("membership_id").asText();
     assertThat(handle).isNotNull();assertThat(roster.toString()).doesNotContain(member.email(),member.id().toString());
     expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"REVEAL_OWN_ENTRY\"]}",204);
@@ -170,7 +172,14 @@ class TvCollectionHttpIT {
     expect(member,"POST",episode+"/reveal",null,200);expect(member,"POST",episode+"/reveal",null,200);
     var shown=expect(member,"GET",episode,null,200);assertThat(shown.get("review_count").asInt()).isEqualTo(2);
     assertThat(shown.get("total_score").asInt()).isEqualTo(8);assertThat(shown.get("average_rating").asDouble()).isEqualTo(4.0);
-    assertThat(expect(member,"GET",episode+"/reviews",null,200).get("reviews").size()).isEqualTo(2);
+    var reviews=expect(member,"GET",episode+"/reviews",null,200).get("reviews");
+    assertThat(reviews.size()).isEqualTo(2);
+    var zero=java.util.stream.StreamSupport.stream(reviews.spliterator(),false).filter(row->row.get("score").asInt()==0).findFirst().orElseThrow();
+    assertThat(zero.required("progression_badge").required("legacy_badge").asBoolean()).isTrue();
+    assertThat(zero.required("progression_badge").required("highest_level_badge").isNull()).isTrue();
+    jdbc.update("update progression_legacy_badge set granted=false where account_id=?",member.id());
+    assertThat(expect(member,"GET",episode+"/reviews",null,200).toString()).doesNotContain("\"legacy_badge\":true");
+    expect(outsider,"GET",episode+"/reviews",null,404);
     expect(member,"PUT",episode+"/rating/me","{\"score\":5}",200);
     assertThat(jdbc.queryForObject("select xp_units from progression_account where account_id=?",Long.class,member.id())).isEqualTo(30L);
     expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\"]}",204);

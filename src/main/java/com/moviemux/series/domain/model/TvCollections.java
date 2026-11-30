@@ -1,4 +1,5 @@
 package com.moviemux.series.domain.model;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -16,14 +17,16 @@ public final class TvCollections {
   public record Summary(UUID collectionId,String name,String visibility,Admission admission,boolean owned,Set<Capability> capabilities,long memberCount){}
   public record Page<T>(List<T> items,UUID nextCursor){public Page{items=List.copyOf(items);}}
   public record AdmissionState(Admission admission,State state){}
-  public record Member(UUID membershipId,String displayName,boolean owned,Set<Capability> capabilities){}
+  public record Member(UUID membershipId,String displayName,boolean owned,Set<Capability> capabilities,DisplayProgressionBadge progressionBadge){
+    public Member(UUID membershipId,String displayName,boolean owned,Set<Capability> capabilities){this(membershipId,displayName,owned,capabilities,null);}
+  }
   public record Invitation(UUID invitationId,UUID collectionId,String collectionName,OffsetDateTime expiresAt){}
   public record Entry(UUID entryId,UUID seriesId,long tmdbId,String name,String originalName,String posterPath,String backdropPath,LocalDate firstAirDate){}
   public record Season(UUID seasonId,long tmdbId,int seasonNumber,Integer episodeCount,boolean synced){}
   public record Episode(UUID episodeId,int episodeNumber,LocalDate airDate,Integer runtime,boolean revealed,Integer ownScore){}
   public record EpisodeDetail(UUID episodeId,int episodeNumber,LocalDate airDate,Integer runtime,boolean revealed,Integer ownScore,
       boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating){}
-  public record Review(String displayName,int score){}
+  public record Review(String displayName,int score,DisplayProgressionBadge progressionBadge){public Review(String displayName,int score){this(displayName,score,null);}}
   public record Reviews(boolean revealed,List<Review> reviews){public Reviews{reviews=List.copyOf(reviews);}}
   public record Rating(UUID episodeId,int score){}
   public record Disclosure(UUID episodeId,boolean revealed){}

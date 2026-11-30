@@ -1,4 +1,5 @@
 package com.moviemux.ranking.adapter.repository.postgres;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 
 import com.moviemux.ranking.domain.exception.RankingAccessDeniedException;
 import com.moviemux.ranking.domain.model.RankingCapability;
@@ -47,9 +48,11 @@ public class RankingMembershipRosterPostgresAdapter implements RankingMembership
           where (cast(:after as uuid) is null or member.membership_id>cast(:after as uuid))
           order by member.membership_id limit :maxRows
         )
-        select page.membership_id,page.display_name,g.capability
+        select page.membership_id,page.display_name,g.capability,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
         from owner_scope scope
         left join page on page.ranking_id=scope.id
+        left join progression_account xp on xp.account_id=page.user_id
+        left join progression_legacy_badge lb on lb.account_id=page.user_id
         left join ranking_membership_grant g on g.ranking_id=scope.id and g.user_id=page.user_id
         order by page.membership_id,g.capability
         """,new MapSqlParameterSource().addValue("rank",rankingId).addValue("actor",actorId)
@@ -60,14 +63,15 @@ public class RankingMembershipRosterPostgresAdapter implements RankingMembership
       while (more) {
         var membership = rows.getObject("membership_id", UUID.class);
         if (membership == null) break; // Proven owner, zero matching members.
-        String display = rows.getString("display_name");
+        String display = safeDisplay(rows.getString("display_name"));
+        var badge = DisplayProgressionBadge.project(display,rows.getBigDecimal("badge_xp"),rows.getBoolean("badge_legacy"));
         var grants = EnumSet.noneOf(RankingCapability.class);
         do {
           var grant = rows.getString("capability");
           if (grant != null) grants.add(RankingCapability.valueOf(grant));
           more = rows.next();
         } while (more && membership.equals(rows.getObject("membership_id", UUID.class)));
-        result.add(new RosterMember(membership, safeDisplay(display), grants));
+        result.add(new RosterMember(membership, display, grants,badge));
       }
       return List.copyOf(result);
     });
