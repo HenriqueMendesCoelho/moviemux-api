@@ -345,11 +345,16 @@ persistence failures generic500. No public/anonymous route is enabled.
 First use `POST /movies/collections/{rankingId}/entries/catalog/search`
 (or the exact `/rankings` alias) with `{query,page,language}` to search the
 instance's canonical catalog, including manual entries. It returns up to 20
-`{movie_id,title,release_date}` rows and `page,has_more`, no-store, after a
-current scoped ADD_ENTRY or ownership check. It uses literal matching and
+`{movie_id,title,release_date,poster_path,already_added,entry_id,tmdb_id}`
+rows and `page,has_more`, no-store, after a current scoped ADD_ENTRY or
+ownership check. Nullable `tmdb_id` is the exact canonical provider ID when
+positive and at most 9,007,199,254,740,991; local-only or invalid historical
+IDs return explicit null. Consumers may deduplicate displayed internal and
+TMDB search results by this ID, never by title. It uses literal matching and
 localized title fallback, without a provider call, visibility data or any
-mutation. TMDB search stays an explicit separate fallback, not an automatic
-import. Manual administration is separate from adding to a Collection.
+mutation. TMDB search remains a separate read-only provider endpoint that a
+client may compose into one search experience; neither search imports
+automatically. Manual administration is separate from adding to a Collection.
 
 `POST /movies/collections/{rankingId}/entries/catalog` accepts only an authoritative
 `movie_id` referring to an existing global catalog record. Current ADD_ENTRY or

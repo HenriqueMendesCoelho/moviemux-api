@@ -836,9 +836,14 @@ class RankingAccessListHttpIT {
     assertThat(searched.body().at("/has_more").asBoolean()).isFalse();
     assertThat(searched.body().required("items")).hasSize(2);
     assertThat(searched.body().at("/items/0")).isEqualTo(JSON.createObjectNode().put("movie_id", manual.toString())
-        .put("title", "A catálogo").put("release_date", "2001-03-04").putNull("poster_path").put("already_added",false).putNull("entry_id"));
+        .put("title", "A catálogo").put("release_date", "2001-03-04").putNull("poster_path").put("already_added",false).putNull("entry_id").putNull("tmdb_id"));
     assertThat(searched.body().at("/items/1")).isEqualTo(JSON.createObjectNode().put("movie_id", contextOnly.toString())
-        .put("title", "B original catalog").putNull("release_date").putNull("poster_path").put("already_added",false).putNull("entry_id"));
+        .put("title", "B original catalog").putNull("release_date").putNull("poster_path").put("already_added",false).putNull("entry_id").put("tmdb_id",913730));
+    var inOtherCollection = rankingJsonAction(owner, "POST", catalogSearchPath(COLLECTIONS, otherRank), query);
+    assertThat(inOtherCollection.status()).isEqualTo(200);
+    assertThat(inOtherCollection.body().at("/items/1/tmdb_id").asLong()).isEqualTo(913730L);
+    assertThat(inOtherCollection.body().at("/items/1/already_added").asBoolean()).isTrue();
+    assertThat(inOtherCollection.body().at("/items/1/entry_id").asText()).isEqualTo(hiddenEntry.toString());
     var english = rankingJsonAction(contributor, "POST", path, catalogSearchBody("IGNORED xyz", 1, "en-US"));
     assertThat(english.status()).isEqualTo(200);
     assertThat(english.body().at("/items/0/title").asText()).isEqualTo("C ignored XYZ");
@@ -862,6 +867,39 @@ class RankingAccessListHttpIT {
     assertCatalogError(rankingJsonAction(outsider, "POST", path, query), 404, "ranking.not_found");
     assertThat(copyAffectedRows()).isEqualTo(archived);
     assertThat(catalogRows()).isEqualTo(movies);
+    assertThat(TMDB_CALLS.get()).isZero();
+    assertThat(PICKER_CALLS.get()).isZero();
+  }
+
+  @Test void catalogSearchExposesOnlyExactSafeCanonicalTmdbIdentity() throws Exception {
+    var owner = user(false);
+    UUID rank = ranking(owner, "PRIVATE");
+    var ids = new java.util.LinkedHashMap<UUID, Long>();
+    ids.put(UUID.randomUUID(), 1L);
+    ids.put(UUID.randomUUID(), 9_007_199_254_740_991L);
+    ids.put(UUID.randomUUID(), null);
+    ids.put(UUID.randomUUID(), 0L);
+    ids.put(UUID.randomUUID(), -5L);
+    ids.put(UUID.randomUUID(), 9_007_199_254_740_992L);
+    ids.forEach((id, providerId) -> jdbc.update(
+        "insert into movie(id,created_at,legacy_eligible,english_title,tmdb_id) values (?,now(),false,'Exact identity fixture',?)",
+        id, providerId));
+    var result = rankingJsonAction(owner, "POST", catalogSearchPath(COLLECTIONS, rank),
+        catalogSearchBody("Exact identity fixture", 1, "en-US"));
+    assertThat(result.status()).isEqualTo(200);
+    assertThat(result.body().required("items")).hasSize(ids.size());
+    for (var item : result.body().required("items")) {
+      UUID movieId = UUID.fromString(item.required("movie_id").asText());
+      assertThat(ids).containsKey(movieId);
+      var providerId = ids.get(movieId);
+      assertThat(item.has("tmdb_id")).isTrue();
+      if (providerId == null || providerId <= 0 || providerId > 9_007_199_254_740_991L)
+        assertThat(item.required("tmdb_id").isNull()).isTrue();
+      else {
+        assertThat(item.required("tmdb_id").isIntegralNumber()).isTrue();
+        assertThat(item.required("tmdb_id").asLong()).isEqualTo(providerId);
+      }
+    }
     assertThat(TMDB_CALLS.get()).isZero();
     assertThat(PICKER_CALLS.get()).isZero();
   }
