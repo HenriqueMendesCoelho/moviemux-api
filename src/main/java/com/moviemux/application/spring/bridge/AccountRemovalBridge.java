@@ -17,6 +17,7 @@ public class AccountRemovalBridge implements AccountRemoval {
 
   private final com.moviemux.movie.domain.repository.MovieAccountHistory movieHistory;
   private final com.moviemux.ranking.domain.repository.RankingAccountHistory rankingHistory;
+  private final com.moviemux.series.domain.repository.TvAccountHistory tvHistory;
   private final com.moviemux.ranking.domain.repository.RankingAccountInvitationCleanup rankingInvitations;
 
   @Override
@@ -25,7 +26,7 @@ public class AccountRemovalBridge implements AccountRemoval {
     var target = users.prepare(id);
     if (target == null) return;
     // prepare holds the user row lock; reference inserts must finish before these checks or wait.
-    if (movieHistory.hasProtectedHistory(target.userId()) || rankingHistory.hasProtectedHistory(target.userId()))
+    if (movieHistory.hasProtectedHistory(target.userId()) || rankingHistory.hasProtectedHistory(target.userId()) || tvHistory.hasProtectedHistory(target.userId()))
       throw new com.moviemux.user.domain.exception.AccountDeletionRequiresHistoryMigrationException();
     rankingInvitations.removeReferencesTo(target.userId());
     movies.detach(target.userId());

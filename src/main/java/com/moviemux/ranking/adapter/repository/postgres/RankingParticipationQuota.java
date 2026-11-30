@@ -26,7 +26,7 @@ final class RankingParticipationQuota {
 
   static void checkAvailable(NamedParameterJdbcTemplate jdbc, UUID actor) {
     Long active = jdbc.queryForObject(
-        "select count(*) from ranking_membership where user_id=:actor and active",
+        "select (select count(*) from ranking_membership where user_id=:actor and active)+(select count(*) from tv_collection_membership where user_id=:actor and active)",
         Map.of("actor", actor), Long.class);
     if (active == null || active >= MAX_ACTIVE_MEMBERSHIPS) throw new RankingMembershipLimitException();
   }

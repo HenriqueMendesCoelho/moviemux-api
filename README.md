@@ -970,3 +970,27 @@ rows or existing migration files are changed.
 
 ### Account progression
 The authenticated `GET /api/monolith/progression/me` returns account XP and level. Qualifying first direct movie rating earns 10 XP, first movie inclusion earns 3 XP; an episode's first independent rating earns 3 XP once the TV rating feature is enabled. Existing history reserves retained claims without awarding XP. Semantic `POST /api/monolith/progression/me/navigation` accepts only validated route actions (0.1 XP, 60 seconds per action/item, maximum 50 XP per UTC day for navigation alone); no generic XP grant, edit or backfill. XP uses integer tenths and an aggregate private projection. Review migration V30 before any deployment.
+### Private television collections and episode ratings (V31)
+TV mode uses independent `/tv/collections` routes and physically separate
+collections, memberships, series entries and episode ratings. Initial mode is
+private, with explicit OPEN admission or internal registered-email invitations
+(no external email). Owner settings may replace independently revocable member
+capabilities. Movie and TV share instance-wide account quotas; existing movie
+routes never treat a TV collection UUID as a film collection.
+
+Attach a typed series with `POST /tv/collections/{id}/entries/tmdb` and
+`{"tmdb_id":123}`; explicit season synchronization is authorized and bounded,
+with no provider calls inside a DB transaction. Generic episode identity,
+number/date/runtime are displayed without titles/plot/stills. An enabled
+member with READ/RATE_OWN may PUT `{"score":0}` through the exact scoped
+`/entries/{entryId}/episodes/{episodeId}/rating/me` route. Zero is a real score,
+not absence. Other votes/count/totals remain hidden until explicit authorized
+manual `POST .../reveal`; no automatic episode timer, no rating-derived watched
+state, no season/series ratings. New canonical episode ratings are eligible
+for the separately versioned V30 XP policy, never edits or retries.
+V31 intentionally does not contain TV PUBLIC/UNLISTED/APPROVAL, rating deletion,
+leave/transfer/archive, episode rewatches, progress/watchlists, statistics,
+provider availability or TV realtime. This is a partial review candidate,
+not an approved release of all historical series changes. TV membership
+and ownership history protect account deletion pending a separate lifecycle
+workflow. New migration must use the operator and explicit runtime role.

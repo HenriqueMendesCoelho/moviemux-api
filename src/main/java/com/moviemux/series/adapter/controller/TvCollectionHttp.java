@@ -1,0 +1,68 @@
+package com.moviemux.series.adapter.controller;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.moviemux.series.domain.exception.TvCollectionDeniedException;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.userdetails.UserDetails;
+
+final class TvCollectionHttp {
+  private TvCollectionHttp(){}
+  private static final Pattern UUID_PATTERN=Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+  private static final ObjectReader JSON=new ObjectMapper().readerFor(JsonNode.class)
+      .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+  static final class Invalid extends RuntimeException {}
+  static UUID actor(UUID id,UserDetails p){
+    if(id==null||p==null||!p.isEnabled()||!p.isAccountNonLocked()||!p.isAccountNonExpired()||!p.isCredentialsNonExpired())
+      throw new TvCollectionDeniedException();
+    return id;
+  }
+  static UUID id(String text){
+    if(text==null||!UUID_PATTERN.matcher(text).matches())throw new TvCollectionDeniedException();
+    return UUID.fromString(text);
+  }
+  static void empty(HttpServletRequest request){readEmpty(request,Set.of());}
+  static void readEmpty(HttpServletRequest request,Set<String> allowed){
+    if(request.getContentLengthLong()>0||(request.getQueryString()!=null&&request.getQueryString().length()>1024))throw new Invalid();
+    try{if(request.getInputStream().read()!=-1)throw new Invalid();}catch(IOException e){throw new Invalid();}
+    if(request.getParameterMap().entrySet().stream().anyMatch(e->!allowed.contains(e.getKey())||e.getValue().length!=1))throw new Invalid();
+    if(allowed.isEmpty()&&request.getQueryString()!=null)throw new Invalid();
+  }
+  static JsonNode body(HttpServletRequest request,Set<String> fields){
+    if(request.getQueryString()!=null||request.getContentLengthLong()>2048)throw new Invalid();
+    try{
+      byte[] bytes=request.getInputStream().readNBytes(2049);
+      if(bytes.length==0||bytes.length>2048)throw new Invalid();
+      JsonNode value=JSON.readValue(bytes);
+      if(value==null||!value.isObject()||value.size()!=fields.size()||!fields.stream().allMatch(value::has))throw new Invalid();
+      return value;
+    }catch(IOException e){throw new Invalid();}
+  }
+  static String text(JsonNode value){if(value==null||!value.isTextual())throw new Invalid();return value.textValue();}
+  static long providerId(JsonNode value){if(value==null||!value.isIntegralNumber()||!value.canConvertToLong()||value.longValue()<=0)throw new Invalid();return value.longValue();}
+  static int score(JsonNode value){if(value==null||!value.isIntegralNumber()||!value.canConvertToInt()||value.intValue()<0||value.intValue()>10)throw new Invalid();return value.intValue();}
+  static <T> ResponseEntity<T> ok(T body){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);}
+  static ResponseEntity<Void> empty(int status){return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).build();}
+  record Paging(UUID after,int limit){}
+  static Paging paging(HttpServletRequest request){
+    readEmpty(request,Set.of("after","limit"));
+    var rawAfter=request.getParameter("after");
+    UUID after=null;
+    if(rawAfter!=null){if(!UUID_PATTERN.matcher(rawAfter).matches())throw new Invalid();after=UUID.fromString(rawAfter);}
+    var rawLimit=request.getParameter("limit");
+    int limit=20;
+    if(rawLimit!=null){
+      if(!rawLimit.matches("[1-9][0-9]?"))throw new Invalid();
+      limit=Integer.parseInt(rawLimit);if(limit>50)throw new Invalid();
+    }
+    return new Paging(after,limit);
+  }
+}

@@ -39,7 +39,7 @@ public class CreateRankingPostgresAdapter implements CreateRanking {
     if (!admin) {
       if (quota == null || quota.maxOwned() < 1) throw new RankingCreationUnavailableException();
       RankingParticipationQuota.checkAvailable(jdbc, actor);
-      Long owned = jdbc.queryForObject("select count(*) from ranking where owner_user_id=:actor",
+      Long owned = jdbc.queryForObject("select (select count(*) from ranking where owner_user_id=:actor)+(select count(*) from tv_collection where owner_user_id=:actor)",
           parameters, Long.class);
       if (owned >= quota.maxOwned()) throw new RankingCreationLimitException();
     }
