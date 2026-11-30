@@ -91,6 +91,18 @@ class ManageRankingInvitationsUseCaseTest {
     verifyNoMoreInteractions(commands);
   }
 
+  @Test
+  void emailInviteUsesCurrentScopedActorAndReturnsNoReceipt() {
+    String email="synthetic@example.invalid";
+    useCase.issueEmail(actor,ranking,email);
+    verify(commands).issueEmail(issuer,ranking,email);
+    assertThatThrownBy(()->useCase.issueEmail(new RankingActor(issuer,false),ranking,email))
+        .isInstanceOf(RankingInvitationNotFoundException.class);
+    assertThatThrownBy(()->useCase.issueEmail(actor,null,email))
+        .isInstanceOf(RankingInvitationNotFoundException.class);
+    verifyNoMoreInteractions(commands);
+  }
+
   private void assertDenied(RankingActor input, UUID rankingId) {
     assertThatThrownBy(() -> useCase.issue(input, rankingId, recipientCode))
         .isInstanceOf(RankingInvitationNotFoundException.class);

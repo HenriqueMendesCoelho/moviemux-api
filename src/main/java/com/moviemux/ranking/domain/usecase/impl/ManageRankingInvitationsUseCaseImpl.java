@@ -34,6 +34,11 @@ public class ManageRankingInvitationsUseCaseImpl implements ManageRankingInvitat
   }
 
   @Override
+  public void issueEmail(RankingActor actor, UUID rankingId, String normalizedEmail) {
+    commands.issueEmail(actorId(actor, rankingId), rankingId, normalizedEmail);
+  }
+
+  @Override
   public void accept(RankingActor actor, UUID rankingId, UUID inviteId) {
     UUID actorId = actorId(actor, rankingId);
     requireInvitationId(inviteId);

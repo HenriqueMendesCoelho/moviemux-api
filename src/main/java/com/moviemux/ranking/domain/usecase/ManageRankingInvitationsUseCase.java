@@ -7,6 +7,8 @@ import java.util.UUID;
 public interface ManageRankingInvitationsUseCase {
   RankingInvitationReceipt issue(RankingActor actor, UUID rankingId, String recipientCode);
 
+  void issueEmail(RankingActor actor, UUID rankingId, String normalizedEmail);
+
   void accept(RankingActor actor, UUID rankingId, UUID inviteId);
 
   void revoke(RankingActor actor, UUID rankingId, UUID inviteId);

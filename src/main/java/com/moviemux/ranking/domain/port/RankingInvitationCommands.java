@@ -12,6 +12,9 @@ public interface RankingInvitationCommands {
   /** Create a single live invitation without extending the expiry of an existing one. */
   RankingInvitationReceipt issue(UUID actor, UUID rankingId, String recipientCode);
 
+  /** Acknowledge without exposing target existence or issue outcome. */
+  void issueEmail(UUID actor, UUID rankingId, String normalizedEmail);
+
   /** Consume and create membership plus default grants atomically; replay never reactivates. */
   void accept(UUID actor, UUID rankingId, UUID inviteId);
 

@@ -890,3 +890,30 @@ operator gate, not automatic backend enforcement, and permits separate fresh
 self-host initialization. Rate limits, waitlist retention and operational
 opening must be reviewed before enabling public access. V19 is additive;
 a V18 binary is not assumed to boot against V19 Flyway history.
+
+### Collection admission policy (V27)
+
+Admission is independent of visibility. The owner reads or changes
+`/movies/collections/{rankingId}/settings/admission` (GET or PUT
+`{"admission":"INVITATION|APPROVAL|OPEN","confirm":true}`). Existing values
+are preserved. An authenticated share-link visitor may retrieve minimal
+`/admission` state (MEMBER, PENDING, NONE); unrelated invitation-only
+collections are not disclosed. In APPROVAL mode POST `/waitlist` has
+no body; deduplication and the 50 pending cap are enforced transactionally.
+Owners GET the queue and POST `/waitlist/{requestId}/approve` or
+`/reject` with no body. Mode changes preserve the queue. Approval only in
+APPROVAL; a successful OPEN join or invitation acceptance consumes the
+applicant's own request. A rejection is not a ban.
+
+An authorized collection invitation manager in INVITATION mode may POST
+`/invitations/email` with `{"email":"person@example.invalid"}`. The empty
+202 is uniform regardless of registration or invitation outcome; eligible
+registered recipients receive the existing internal invitation, not an
+external email. The opaque recipient-code API remains available.
+
+V27 creates only the pending table and its indexes, granting minimum
+SELECT/INSERT/UPDATE/DELETE to the pre-provisioned `moviemux_runtime`
+role; no role creation or legacy data rewrite. Back up and validate a
+restore before deployment using the migration operator; verify runtime
+role grants. Application rollback leaves the additive queue table; database
+rollback requires a validated backup restore. Never edit an applied migration.

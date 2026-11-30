@@ -32,7 +32,10 @@ public class JoinOpenRankingPostgresAdapter implements JoinOpenRanking {
     var memberships = jdbc.queryForList("""
         select active from ranking_membership where ranking_id=:rank and user_id=:actor for update
         """, params, Boolean.class);
-    if (!memberships.isEmpty()) return memberships.getFirst();
+    if (!memberships.isEmpty()) {
+      if (memberships.getFirst()) consumePending(params);
+      return memberships.getFirst();
+    }
 
     RankingParticipationQuota.lock(jdbc, actorId);
     if (!RankingParticipationQuota.currentGlobalAdmin(jdbc, actorId))
@@ -47,6 +50,11 @@ public class JoinOpenRankingPostgresAdapter implements JoinOpenRanking {
         select ranking_id,user_id,capability from created
         cross join (values ('READ'), ('RATE_OWN')) as grants(capability)
         """, params);
+    consumePending(params);
     return true;
+  }
+
+  private void consumePending(Map<String,UUID> params) {
+    jdbc.update("delete from ranking_admission_request where ranking_id=:rank and applicant_user_id=:actor",params);
   }
 }

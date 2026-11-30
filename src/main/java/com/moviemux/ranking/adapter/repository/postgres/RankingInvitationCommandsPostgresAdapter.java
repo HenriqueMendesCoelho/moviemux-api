@@ -44,6 +44,29 @@ public class RankingInvitationCommandsPostgresAdapter implements RankingInvitati
         where lookup_digest=:digest and account_id=:account for share
         """, Map.of("digest",digest,"account",invitee),UUID.class).isEmpty()) throw missing();
 
+    return issueForTarget(actor, rankingId, invitee, false);
+  }
+
+  @Override
+  public void issueEmail(UUID actor, UUID rankingId, String normalizedEmail) {
+    var rank=lockRanking(rankingId);
+    if (!rank.invitationMode() || !hasAuthority(actor, rankingId, rank) || !enabledNow(actor)) throw missing();
+    var email=Map.of("email",normalizedEmail);
+    var matches=jdbc.queryForList("""
+        select id from "user" where lower(email)=:email limit 2
+        """,email,UUID.class);
+    if (matches.size()!=1) return;
+    UUID target=matches.getFirst();
+    if (!lockEnabledAccounts(actor,target) || hasMembership(rankingId,target,false)) return;
+    // Re-resolve under account lock; avoid sending an invite after email rotation.
+    var current=jdbc.queryForList("""
+        select id from "user" where lower(email)=:email limit 2
+        """,email,UUID.class);
+    if (current.size()!=1 || !target.equals(current.getFirst())) return;
+    issueForTarget(actor,rankingId,target,true);
+  }
+
+  private RankingInvitationReceipt issueForTarget(UUID actor,UUID rankingId,UUID invitee,boolean uniform) {
     var target = Map.of("rank", rankingId, "target", invitee);
     // An expired, unconsumed slot can be replaced. Mark the terminal time without prolonging validity.
     jdbc.update("""
@@ -54,7 +77,10 @@ public class RankingInvitationCommandsPostgresAdapter implements RankingInvitati
     if (exists("""
         select exists(select 1 from ranking_invitation where ranking_id=:rank and invitee_user_id=:target
           and consumed_at is null and revoked_at is null)
-        """, target)) throw new DuplicateRankingInvitationException();
+        """, target)) {
+      if (uniform) return null;
+      throw new DuplicateRankingInvitationException();
+    }
 
     var result = jdbc.query("""
         with issued as (select clock_timestamp() as instant)
@@ -102,6 +128,7 @@ public class RankingInvitationCommandsPostgresAdapter implements RankingInvitati
         insert into ranking_membership_grant(ranking_id,user_id,capability)
         values (:rank,:actor,'READ'), (:rank,:actor,'RATE_OWN')
         """, p);
+    jdbc.update("delete from ranking_admission_request where ranking_id=:rank and applicant_user_id=:actor",p);
   }
 
   @Override

@@ -2748,6 +2748,87 @@ class RankingAccessListHttpIT {
     assertThat(JSON.readTree(response.body()).required("code").asText()).isEqualTo("ranking.invitation_not_found");
   }
 
+  private HttpResponse<String> admissionRequest(Account account,String method,UUID rank,String path,String body) throws Exception {
+    var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+COLLECTIONS+"/"+rank+path))
+        .timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+account.token());
+    if(body!=null) builder.header("Content-Type","application/json");
+    return http.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body))
+        .build(),HttpResponse.BodyHandlers.ofString());
+  }
+
+  private String confirmed(String mode) {
+    return JSON.createObjectNode().put("admission",mode).put("confirm",true).toString();
+  }
+
+  @Test void admissionSwitchPreservesQueueAndIndependentVisibilityAndApprovesExplicitly() throws Exception {
+    var owner=user(false);var outsider=user(true);var applicant=user(false); UUID rank=ranking(owner,"PRIVATE");
+    assertThat(admissionRequest(outsider,"GET",rank,"/admission",null).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(outsider,"PUT",rank,"/settings/admission",confirmed("APPROVAL")).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission","{\"admission\":\"APPROVAL\",\"confirm\":false}").statusCode()).isEqualTo(400);
+    var settings=admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("APPROVAL"));
+    assertThat(JSON.readTree(settings.body()).get("admission").asText()).isEqualTo("APPROVAL");
+    assertThat(JSON.readTree(settings.body()).get("pending_count").asInt()).isZero();
+    var discovery=JSON.readTree(admissionRequest(applicant,"GET",rank,"/admission",null).body());
+    assertThat(fields(discovery)).containsExactlyInAnyOrder("admission","state");
+    assertThat(discovery.get("state").asText()).isEqualTo("NONE");
+    assertThat(admissionRequest(applicant,"POST",rank,"/waitlist",null).statusCode()).isEqualTo(202);
+    assertThat(admissionRequest(applicant,"POST",rank,"/waitlist",null).statusCode()).isEqualTo(202);
+    assertThat(admissionRequest(outsider,"GET",rank,"/waitlist",null).statusCode()).isEqualTo(404);
+    var list=JSON.readTree(admissionRequest(owner,"GET",rank,"/waitlist",null).body());
+    assertThat(list.size()).isEqualTo(1);
+    var first=list.get(0);assertThat(fields(first)).containsExactlyInAnyOrder("request_id","display_name","requested_at");
+    String req=first.get("request_id").asText();
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("INVITATION")).statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(admissionRequest(applicant,"GET",rank,"/admission",null).body()).get("state").asText()).isEqualTo("PENDING");
+    assertThat(admissionRequest(owner,"POST",rank,"/waitlist/"+req+"/approve",null).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("APPROVAL")).statusCode()).isEqualTo(200);
+    assertThat(admissionRequest(owner,"POST",rank,"/waitlist/"+req+"/approve",null).statusCode()).isEqualTo(204);
+    assertThat(JSON.readTree(admissionRequest(applicant,"GET",rank,"/admission",null).body()).get("state").asText()).isEqualTo("MEMBER");
+    assertThat(jdbc.queryForList("select capability from "+table("ranking_membership_grant")+" where ranking_id=? and user_id=?",String.class,rank,applicant.id())).containsExactlyInAnyOrder("READ","RATE_OWN");
+    assertThat(jdbc.queryForObject("select visibility from "+table("ranking")+" where id=?",String.class,rank)).isEqualTo("PRIVATE");
+    assertThat(JSON.readTree(admissionRequest(owner,"GET",rank,"/waitlist",null).body()).size()).isZero();
+  }
+
+  @Test void queueCapacityConcurrentFinalPlaceAndOwnOpenJoinCleanup() throws Exception {
+    var owner=user(false);UUID rank=ranking(owner,"PUBLIC");
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("APPROVAL")).statusCode()).isEqualTo(200);
+    for(int i=0;i<49;i++) {
+      var candidate=user(false);
+      jdbc.update("insert into "+table("ranking_admission_request")+" values (?,?,?,now())",rank,UUID.randomUUID(),candidate.id());
+    }
+    var a=user(false);var b=user(false);
+    try(var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var x=pool.submit(()->admissionRequest(a,"POST",rank,"/waitlist",null).statusCode());
+      var y=pool.submit(()->admissionRequest(b,"POST",rank,"/waitlist",null).statusCode());
+      int xs=x.get(); int ys=y.get(); assertThat(List.of(xs,ys)).containsExactlyInAnyOrder(202,409);
+      var winner=xs==202?a:b;
+      assertThat(admissionRequest(winner,"POST",rank,"/waitlist",null).statusCode()).isEqualTo(202);
+      assertThat(JSON.readTree(admissionRequest(owner,"GET",rank,"/settings/admission",null).body()).get("pending_count").asInt()).isEqualTo(50);
+      assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("OPEN")).statusCode()).isEqualTo(200);
+      assertThat(admissionRequest(winner,"POST",rank,"/join",null).statusCode()).isEqualTo(204);
+      assertThat(JSON.readTree(admissionRequest(owner,"GET",rank,"/settings/admission",null).body()).get("pending_count").asInt()).isEqualTo(49);
+    }
+  }
+
+  @Test void emailInviteUniformForUnknownExistingDuplicateDisabledAndConsumesOwnQueue() throws Exception {
+    var owner=user(false);var candidate=user(false);var disabled=user(false);var outsider=user(true);
+    UUID rank=ranking(owner,"PRIVATE");
+    jdbc.update("update "+table("user_statistics")+" set consecutive_failed_login_attempts=10 where user_id=?",disabled.id());
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("APPROVAL")).statusCode()).isEqualTo(200);
+    assertThat(admissionRequest(candidate,"POST",rank,"/waitlist",null).statusCode()).isEqualTo(202);
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("INVITATION")).statusCode()).isEqualTo(200);
+    for(String email:List.of("absent@example.invalid",disabled.email(),owner.email()," "+candidate.email().toUpperCase(java.util.Locale.ROOT)+" ",candidate.email())) {
+      var result=admissionRequest(owner,"POST",rank,"/invitations/email",JSON.createObjectNode().put("email",email).toString());
+      assertThat(result.statusCode()).isEqualTo(202);assertThat(result.body()).isEmpty();
+    }
+    assertThat(admissionRequest(outsider,"POST",rank,"/invitations/email",JSON.createObjectNode().put("email",candidate.email()).toString()).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(owner,"POST",rank,"/invitations/email","{\"email\":\"not-email\"}").statusCode()).isEqualTo(400);
+    var invites=jdbc.queryForList("select invite_id from "+table("ranking_invitation")+" where ranking_id=?",UUID.class,rank);
+    assertThat(invites).hasSize(1);
+    assertThat(admissionRequest(candidate,"POST",rank,"/invitations/"+invites.getFirst()+"/accept",null).statusCode()).isEqualTo(204);
+    assertThat(JSON.readTree(admissionRequest(owner,"GET",rank,"/waitlist",null).body()).size()).isZero();
+  }
+
   private HttpResponse<String> inviteRequest(Account actor, String method, UUID rank, String suffix, String target)
       throws Exception {
     var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
