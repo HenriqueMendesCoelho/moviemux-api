@@ -1,6 +1,7 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
+import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.model.OwnRoundRating;
 import com.moviemux.rankingcontent.domain.model.OwnRatingRecovery;
@@ -20,10 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
   private final NamedParameterJdbcTemplate jdbc;
   private final RankingAuthorIdentities authors;
+  private final ProgressionEarning xp;
 
-  public WriteOwnRoundRatingPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors) {
+  public WriteOwnRoundRatingPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors, ProgressionEarning xp) {
     this.jdbc = Objects.requireNonNull(jdbc);
     this.authors = Objects.requireNonNull(authors);
+    this.xp = Objects.requireNonNull(xp);
   }
 
   @Override
@@ -146,6 +149,12 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           values(:ranking,:round,:author,:score,clock_timestamp()) on conflict do nothing
           """, params);
       if (inserted != 1) throw new DuplicateOwnRoundRatingException();
+      UUID movieId=jdbc.queryForObject("""
+          select e.movie_id from ranking_movie_round r join ranking_movie_entry e
+            on e.ranking_id=r.ranking_id and e.entry_id=r.entry_id
+          where r.ranking_id=:ranking and r.round_id=:round
+          """,params,UUID.class);
+      xp.movieRated(actorUserId,movieId);
     } else {
       // Same-value retries do not alter updated_at. Historical null/outliers are only changed
       // when this author explicitly edits this exact rating, never normalized in bulk.

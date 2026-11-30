@@ -1,6 +1,7 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
+import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.model.OpenedRatingCopyPreview;
 import com.moviemux.rankingcontent.domain.model.OwnRoundRating;
@@ -24,12 +25,14 @@ public class ApplyOwnRatingCopyPostgresAdapter implements ApplyOwnRatingCopy {
   private final NamedParameterJdbcTemplate jdbc;
   private final ReadOwnRatingCopyPreview preview;
   private final RankingAuthorIdentities authors;
+  private final ProgressionEarning xp;
 
   public ApplyOwnRatingCopyPostgresAdapter(NamedParameterJdbcTemplate jdbc, ReadOwnRatingCopyPreview preview,
-      RankingAuthorIdentities authors) {
+      RankingAuthorIdentities authors, ProgressionEarning xp) {
     this.jdbc=jdbc;
     this.preview=preview;
     this.authors=authors;
+    this.xp=xp;
   }
 
   @Override public void requireTarget(UUID actorId,RatingCopyContext target) {
@@ -97,6 +100,10 @@ public class ApplyOwnRatingCopyPostgresAdapter implements ApplyOwnRatingCopy {
         insert into ranking_rating_copy_receipt(operation_id,ranking_id,round_id,author_id,expires_at)
         values (:operation,:rank,:round,:author,:expires)
         """,params);
+    UUID movieId=jdbc.queryForObject("""
+        select movie_id from ranking_movie_entry where ranking_id=:ranking and entry_id=:entry
+        """,Map.of("ranking",to.rankingId(),"entry",to.entryId()),UUID.class);
+    xp.copiedMovieRating(actorId,movieId);
     return new OwnRoundRating(to.roundId(),command.source().score());
   }
 

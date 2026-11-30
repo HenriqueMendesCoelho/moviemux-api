@@ -1,6 +1,7 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
+import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.rankingcontent.domain.exception.ArchivedCatalogEntryException;
 import com.moviemux.rankingcontent.domain.exception.ExpiredEntryRecoveryException;
 import com.moviemux.rankingcontent.domain.exception.RankingEntriesDeniedException;
@@ -19,8 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalogEntry {
   private final NamedParameterJdbcTemplate jdbc;
   private final RankingAuthorIdentities authors;
-  public AddExistingCatalogEntryPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors) {
-    this.jdbc=Objects.requireNonNull(jdbc);this.authors=Objects.requireNonNull(authors);
+  private final ProgressionEarning xp;
+  public AddExistingCatalogEntryPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors, ProgressionEarning xp) {
+    this.jdbc=Objects.requireNonNull(jdbc);this.authors=Objects.requireNonNull(authors);this.xp=Objects.requireNonNull(xp);
   }
   private record LockedRanking(UUID owner,boolean archived) {}
   private record ExistingEntry(UUID id, boolean removed) {}
@@ -86,6 +88,7 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
         select ranking_id,entry_id,:round,1,null,created_at,false from inserted
         """,new MapSqlParameterSource().addValue("ranking",rankingId).addValue("entry",entry)
         .addValue("movie",movieId).addValue("author",author.authorId()).addValue("round",round).addValue("description",entryDescription));
+    xp.movieIncluded(actorUserId,movieId);
     return new AddedCatalogEntry(entry,true);
   }
 }

@@ -155,7 +155,7 @@ class CollectionLibraryPersistenceIT {
       assertThat(tx.execute(s->service.rounds(actor,ranking,entryA,2L,1)).items().getFirst().roundId()).isEqualTo(revealed);
       assertThat(detail.genres()).hasSize(1);
       var writer = new com.moviemux.rankingcontent.adapter.repository.postgres.WriteOwnRoundRatingPostgresAdapter(
-          new NamedParameterJdbcTemplate(ds),new com.moviemux.ranking.adapter.repository.postgres.RankingAuthorIdentityPostgresAdapter(new NamedParameterJdbcTemplate(ds))::getOrCreate);
+          new NamedParameterJdbcTemplate(ds),new com.moviemux.ranking.adapter.repository.postgres.RankingAuthorIdentityPostgresAdapter(new NamedParameterJdbcTemplate(ds))::getOrCreate, new com.moviemux.progression.adapter.repository.postgres.AccountProgressionPostgresAdapter(new NamedParameterJdbcTemplate(ds)));
       var serviceWriter=new com.moviemux.rankingcontent.domain.usecase.impl.WriteOwnRoundRatingUseCaseImpl(writer);
       var removed=tx.execute(st->serviceWriter.remove(actor,ranking,revealed));
       assertThat(removed.recoverableUntil()).isAfter(java.time.OffsetDateTime.now());

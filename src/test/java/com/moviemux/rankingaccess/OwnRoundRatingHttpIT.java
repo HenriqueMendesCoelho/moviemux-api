@@ -259,6 +259,33 @@ class OwnRoundRatingHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from "+table("ranking_author_identity")+" where ranking_id=? and account_id=?",Integer.class,b,actor.id())).isZero();
   }
 
+  @Test void progressionAwardsFirstRatingAndBoundedNavigationOnly() throws Exception {
+    var owner=user(false); var actor=user(false); UUID rank=ranking(owner,"PRIVATE"), round=round(rank,owner,false);
+    membership(rank,actor,"READ","RATE_OWN");
+    assertThat(progress(actor,null).body().required("total_xp").asText()).isEqualTo("0.0");
+    assertRating(send("POST",rank,round,actor.token(),"{\"score\":0}"),201,round,0);
+    assertRating(send("PATCH",rank,round,actor.token(),"{\"score\":10}"),200,round,10);
+    assertThat(progress(actor,null).body().required("total_xp").asText()).isEqualTo("10.0");
+    String collection="{\"action\":\"OPEN_COLLECTION\",\"collection_id\":\""+rank+"\"}";
+    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("10.1");
+    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("10.1");
+    jdbc.update("update "+table("progression_navigation_recent")+" set awarded_at=clock_timestamp()-interval '61 seconds' where account_id=?",actor.id());
+    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("10.2");
+    jdbc.update("update "+table("progression_account")+" set navigation_units=499 where account_id=?", actor.id());
+    assertThat(progress(actor,"{\"action\":\"OPEN_DISCOVER\"}").body().required("total_xp").asText()).isEqualTo("10.3");
+    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\"}").body().required("total_xp").asText()).isEqualTo("10.3");
+    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\",\"xp\":100}").status()).isEqualTo(400);
+    assertThat(progress(user(false),collection).status()).isEqualTo(404);
+    jdbc.update("update "+table("progression_account")+" set navigation_day=navigation_day-1 where account_id=?",actor.id());
+    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\"}").body().required("total_xp").asText()).isEqualTo("10.4");
+  }
+  private ApiResponse progress(Account actor,String body) throws Exception {
+    var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith/progression/me"+(body==null?"":"/navigation")))
+       .timeout(Duration.ofSeconds(15)).header("Authorization","Bearer "+actor.token()).header("Content-Type","application/json");
+    if(body==null)b.GET();else b.POST(HttpRequest.BodyPublishers.ofString(body));
+    return response(http.send(b.build(),HttpResponse.BodyHandlers.ofString()));
+  }
+
   private UUID round(UUID rank,Account owner,Boolean revealed) {
     UUID movie=UUID.randomUUID(),entry=UUID.randomUUID(),round=UUID.randomUUID();
     jdbc.update("insert into "+table("movie")+" (id,created_at,description,director,english_title,portuguese_title,user_id) values (?,'2020-01-01T00:00:00Z','Synthetic','Synthetic','Synthetic','Synthetic',?)",movie,owner.id());

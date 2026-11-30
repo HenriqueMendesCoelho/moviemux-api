@@ -1,0 +1,90 @@
+package com.moviemux.progression.adapter.controller;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.moviemux.progression.domain.exception.ProgressionDeniedException;
+import com.moviemux.progression.domain.model.LevelProgress;
+import com.moviemux.progression.domain.model.SemanticNavigation;
+import com.moviemux.progression.domain.repository.AccountProgression;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.transaction.TransactionException;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/progression/me")
+public class AccountProgressionController {
+  private static final int MAX_BODY=512;
+  private static final ObjectReader BODY=new ObjectMapper().readerFor(JsonNode.class)
+      .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+  private static final Pattern UUID_PATTERN=Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+  private final AccountProgression progression;
+
+  public AccountProgressionController(AccountProgression progression) { this.progression=progression; }
+
+  @GetMapping
+  public ResponseEntity<ProgressResponse> get(HttpServletRequest request,
+      @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
+    requirePrincipal(id,principal);
+    if(request.getQueryString()!=null) throw new IllegalArgumentException("Unexpected query");
+    return response(progression.get(id));
+  }
+
+  @PostMapping("/navigation")
+  public ResponseEntity<ProgressResponse> navigate(HttpServletRequest request,
+      @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
+    requirePrincipal(id,principal);
+    return response(progression.navigate(id,parse(request)));
+  }
+
+  private static void requirePrincipal(UUID id,UserDetails principal) {
+    if(id==null || principal==null || !principal.isEnabled() || !principal.isAccountNonLocked()
+        || !principal.isAccountNonExpired() || !principal.isCredentialsNonExpired()) throw new ProgressionDeniedException();
+  }
+  private static SemanticNavigation parse(HttpServletRequest request) {
+    if(request.getQueryString()!=null || request.getContentLengthLong()>MAX_BODY)
+      throw new IllegalArgumentException("Invalid navigation");
+    try {
+      byte[] bytes=request.getInputStream().readNBytes(MAX_BODY+1);
+      if(bytes.length==0 || bytes.length>MAX_BODY) throw new IllegalArgumentException("Invalid navigation");
+      JsonNode body=BODY.readValue(bytes);
+      if(body==null || !body.isObject() || !body.path("action").isTextual()) throw new IllegalArgumentException("Invalid navigation");
+      var action=SemanticNavigation.Action.valueOf(body.get("action").textValue());
+      int expected=switch(action) { case OPEN_COLLECTION->2; case OPEN_MOVIE_ENTRY->3; default->1; };
+      if(body.size()!=expected) throw new IllegalArgumentException("Invalid navigation");
+      UUID collection=body.has("collection_id")?uuid(body.get("collection_id")):null;
+      UUID entry=body.has("entry_id")?uuid(body.get("entry_id")):null;
+      return new SemanticNavigation(action,collection,entry);
+    } catch(IOException malformed) { throw new IllegalArgumentException("Invalid navigation"); }
+  }
+  private static UUID uuid(JsonNode node) {
+    if(!node.isTextual() || !UUID_PATTERN.matcher(node.textValue()).matches()) throw new IllegalArgumentException("Invalid target");
+    return UUID.fromString(node.textValue());
+  }
+  private static ResponseEntity<ProgressResponse> response(LevelProgress value) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ProgressResponse(value.policyVersion(),value.level(),
+        decimal(value.totalXp()),decimal(value.xpIntoLevel()),decimal(value.xpToNextLevel())));
+  }
+  private static String decimal(BigInteger units) { return new BigDecimal(units,1).toPlainString(); }
+  public record ProgressResponse(String policyVersion,long level,String totalXp,String xpIntoLevel,String xpToNextLevel) {}
+  @ExceptionHandler(ProgressionDeniedException.class)
+  public ResponseEntity<Map<String,String>> denied() { return error(HttpStatus.NOT_FOUND,"progression.not_found"); }
+  @ExceptionHandler(IllegalArgumentException.class)
+  public ResponseEntity<Map<String,String>> invalid() { return error(HttpStatus.BAD_REQUEST,"progression.invalid_navigation"); }
+  @ExceptionHandler({DataAccessException.class,TransactionException.class})
+  public ResponseEntity<Map<String,String>> failed() { return error(HttpStatus.INTERNAL_SERVER_ERROR,"progression.operation_failed"); }
+  private static ResponseEntity<Map<String,String>> error(HttpStatus status,String code) {
+    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code",code));
+  }
+}
