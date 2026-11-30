@@ -1,13 +1,16 @@
 package com.moviemux.progression.adapter.controller;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.moviemux.progression.domain.exception.ProgressionDeniedException;
 import com.moviemux.progression.domain.model.LevelProgress;
+import com.moviemux.progression.domain.model.LevelBadge;
 import com.moviemux.progression.domain.model.SemanticNavigation;
 import com.moviemux.progression.domain.repository.AccountProgression;
+import com.moviemux.progression.domain.repository.LegacyBadge;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -30,22 +33,23 @@ public class AccountProgressionController {
       .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   private static final Pattern UUID_PATTERN=Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
   private final AccountProgression progression;
+  private final LegacyBadge badges;
 
-  public AccountProgressionController(AccountProgression progression) { this.progression=progression; }
+  public AccountProgressionController(AccountProgression progression,LegacyBadge badges) { this.progression=progression;this.badges=badges; }
 
   @GetMapping
   public ResponseEntity<ProgressResponse> get(HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
     requirePrincipal(id,principal);
     if(request.getQueryString()!=null) throw new IllegalArgumentException("Unexpected query");
-    return response(progression.get(id));
+    return response(id,progression.get(id));
   }
 
   @PostMapping("/navigation")
   public ResponseEntity<ProgressResponse> navigate(HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
     requirePrincipal(id,principal);
-    return response(progression.navigate(id,parse(request)));
+    return response(id,progression.navigate(id,parse(request)));
   }
 
   private static void requirePrincipal(UUID id,UserDetails principal) {
@@ -72,12 +76,12 @@ public class AccountProgressionController {
     if(!node.isTextual() || !UUID_PATTERN.matcher(node.textValue()).matches()) throw new IllegalArgumentException("Invalid target");
     return UUID.fromString(node.textValue());
   }
-  private static ResponseEntity<ProgressResponse> response(LevelProgress value) {
+  private ResponseEntity<ProgressResponse> response(UUID accountId,LevelProgress value) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ProgressResponse(value.policyVersion(),value.level(),
-        decimal(value.totalXp()),decimal(value.xpIntoLevel()),decimal(value.xpToNextLevel())));
+        decimal(value.totalXp()),decimal(value.xpIntoLevel()),decimal(value.xpToNextLevel()),badges.own(accountId),LevelBadge.highest(value.level())));
   }
   private static String decimal(BigInteger units) { return new BigDecimal(units,1).toPlainString(); }
-  public record ProgressResponse(String policyVersion,long level,String totalXp,String xpIntoLevel,String xpToNextLevel) {}
+  public record ProgressResponse(String policyVersion,long level,String totalXp,String xpIntoLevel,String xpToNextLevel,boolean legacyBadge,@JsonInclude(JsonInclude.Include.ALWAYS) Integer highestLevelBadge) {}
   @ExceptionHandler(ProgressionDeniedException.class)
   public ResponseEntity<Map<String,String>> denied() { return error(HttpStatus.NOT_FOUND,"progression.not_found"); }
   @ExceptionHandler(IllegalArgumentException.class)

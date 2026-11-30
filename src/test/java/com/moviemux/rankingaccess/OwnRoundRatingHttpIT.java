@@ -286,6 +286,36 @@ class OwnRoundRatingHttpIT {
     return response(http.send(b.build(),HttpResponse.BodyHandlers.ofString()));
   }
 
+  @Test void legacyMedalIsExplicitAndAuditedByGlobalAdminOnly() throws Exception {
+    var owner=user(false); var admin=user(true); var subject=user(false);
+    var initial=progress(subject,null).body();
+    assertThat(initial.required("legacy_badge").asBoolean()).isFalse();
+    assertThat(initial.required("highest_level_badge").isNull()).isTrue();
+    assertThat(legacy(owner,subject,null).status()).isEqualTo(404);
+    assertThat(legacy(owner,subject,"{\"granted\":true}").status()).isEqualTo(404);
+    assertThat(legacy(admin,subject,null).body().required("granted").asBoolean()).isFalse();
+    assertThat(legacy(admin,subject,"{\"granted\":true,\"xp\":10}").status()).isEqualTo(400);
+    assertThat(legacy(admin,subject,"{\"granted\":true}").status()).isEqualTo(204);
+    assertThat(legacy(admin,subject,"{\"granted\":true}").status()).isEqualTo(204);
+    var granted=progress(subject,null).body();
+    assertThat(granted.required("legacy_badge").asBoolean()).isTrue();
+    assertThat(granted.required("total_xp").asText()).isEqualTo(initial.required("total_xp").asText());
+    assertThat(legacy(admin,subject,"{\"granted\":false}").status()).isEqualTo(204);
+    assertThat(progress(subject,null).body().required("legacy_badge").asBoolean()).isFalse();
+    assertThat(jdbc.queryForList("select granted from "+table("progression_legacy_badge_audit")+" where account_id=? and actor_id=? order by occurred_at",Boolean.class,subject.id(),admin.id())).containsExactly(true,false);
+    jdbc.update("delete from "+table("user_roles")+" where user_id=? and roles=1",admin.id());
+    assertThat(legacy(admin,subject,"{\"granted\":true}").status()).isIn(401,403,404);
+    assertThat(progress(subject,null).body().required("legacy_badge").asBoolean()).isFalse();
+  }
+  private ApiResponse legacy(Account actor,Account subject,String body) throws Exception {
+    var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith/progression/admin/accounts/"+subject.id()+"/legacy-badge"))
+      .timeout(Duration.ofSeconds(15)).header("Authorization","Bearer "+actor.token()).header("Content-Type","application/json");
+    if(body==null)b.GET();else b.PUT(HttpRequest.BodyPublishers.ofString(body));
+    var result=http.send(b.build(),HttpResponse.BodyHandlers.ofString());
+    if(result.statusCode()==204)return new ApiResponse(204,NullNode.instance,result.headers());
+    return response(result);
+  }
+
   private UUID round(UUID rank,Account owner,Boolean revealed) {
     UUID movie=UUID.randomUUID(),entry=UUID.randomUUID(),round=UUID.randomUUID();
     jdbc.update("insert into "+table("movie")+" (id,created_at,description,director,english_title,portuguese_title,user_id) values (?,'2020-01-01T00:00:00Z','Synthetic','Synthetic','Synthetic','Synthetic',?)",movie,owner.id());
