@@ -1,6 +1,8 @@
 package com.moviemux.user.adapter.controller.dto;
 
 import com.moviemux.user.domain.model.User;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -19,6 +21,8 @@ public class UserResponseAdmDto {
   private StatisticsResponseAdmDto statistics;
   private OffsetDateTime createdAt;
   private OffsetDateTime updatedAt;
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private DisplayProgressionBadge progressionBadge;
 
   public UserResponseAdmDto(User user) {
     id = user.getId();

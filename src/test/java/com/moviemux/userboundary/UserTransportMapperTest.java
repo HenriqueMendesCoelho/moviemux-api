@@ -49,7 +49,7 @@ class UserTransportMapperTest {
                 id -> {
                   assertThat(id).isEqualTo(user.getId());
                   return new UserActivityReader.Activity(2, 3, 180, 7.5);
-                })
+                }, ids -> { throw new AssertionError("Own profile must not query admin badges"); })
             .toResponse(user);
     var json =
         new ObjectMapper()

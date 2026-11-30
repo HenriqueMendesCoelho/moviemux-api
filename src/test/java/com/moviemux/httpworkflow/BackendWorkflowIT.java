@@ -205,6 +205,31 @@ class BackendWorkflowIT {
   }
 
   @Test
+  void adminVisibleAccountBadgesDoNotExposeRawXpOrCreateNewLookup() throws Exception {
+    UUID admin=UUID.fromString(register("Synthetic Admin","badge-admin@example.test","",200).required("id").asText());
+    String adminToken=login("badge-admin@example.test",PASSWORD);
+    String invite=json("POST","/restricted/user/invite",null,adminToken,200).required("code").asText();
+    UUID member=UUID.fromString(register("Synthetic Member","badge-member@example.test",invite,200).required("id").asText());
+    String memberToken=login("badge-member@example.test",PASSWORD);
+    jdbc.update("insert into progression_account(account_id,xp_units) values (?,16200)",member);
+    jdbc.update("insert into progression_legacy_badge(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",member,admin);
+    var list=get("/restricted/user",adminToken,200);
+    var memberRow=java.util.stream.StreamSupport.stream(list.spliterator(),false)
+        .filter(row->row.required("id").asText().equals(member.toString())).findFirst().orElseThrow();
+    assertThat(memberRow.required("progression_badge").required("highest_level_badge").asInt()).isEqualTo(10);
+    assertThat(memberRow.required("progression_badge").required("legacy_badge").asBoolean()).isTrue();
+    assertThat(memberRow.required("progression_badge").toString()).doesNotContain("xp","level\":",member.toString());
+    var detail=get("/restricted/user/badge-member@example.test",adminToken,200);
+    assertThat(detail.required("progression_badge")).isEqualTo(memberRow.required("progression_badge"));
+    assertLegacyMethodSecurityDenial("GET","/restricted/user",memberToken);
+    assertLegacyMethodSecurityDenial("GET","/restricted/user/badge-admin@example.test",memberToken);
+    jdbc.update("update progression_legacy_badge set granted=false where account_id=?",member);
+    assertThat(get("/restricted/user/badge-member@example.test",adminToken,200)
+        .required("progression_badge").required("legacy_badge").asBoolean()).isFalse();
+    assertThat(get("/user",memberToken,200).has("progression_badge")).isFalse();
+  }
+
+  @Test
   void signupLoginRolesMoviesRatingsWishlistsAndAccountRemovalKeepTheirHttpContracts()
       throws Exception {
     get("/movie", null, 403);

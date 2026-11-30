@@ -106,9 +106,7 @@ public class UserControllerImpl implements UserController {
 
   @Override
   public List<UserResponseAdmDto> getAllUsers() throws UserNotFoundException {
-    return searchUserUseCase.getAllUsers().stream()
-        .map(responseMapper::toAdminResponse)
-        .collect(Collectors.toList());
+    return responseMapper.toAdminResponses(searchUserUseCase.getAllUsers());
   }
 
   @Override
