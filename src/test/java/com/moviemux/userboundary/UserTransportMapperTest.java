@@ -63,4 +63,24 @@ class UserTransportMapperTest {
     assertThat(json.toString())
         .doesNotContain("private-hash", "private-reset", "password", "redefine_password");
   }
+
+  @Test
+  void existingAdminListProjectsBadgesOnceForAllAuthorizedIdentities() {
+    var first=User.builder().id(UUID.randomUUID()).name("Synthetic first").email("first@example.test").build();
+    var second=User.builder().id(UUID.randomUUID()).name("Synthetic second").email("second@example.test").build();
+    for(var user:java.util.List.of(first,second)) {
+      user.setPreferences(Preferences.builder().user(user).build());
+      user.setStatistics(Statistics.builder().user(user).build());
+    }
+    var count=new java.util.concurrent.atomic.AtomicInteger();
+    var badge=new com.moviemux.progression.domain.model.DisplayProgressionBadge(20,true);
+    var mapper=new UserResponseMapper(id->new UserActivityReader.Activity(0,0,0,0),ids->{
+      count.incrementAndGet();assertThat(ids).containsExactly(first.getId(),second.getId());
+      return java.util.Map.of(first.getId(),badge);
+    });
+    var rows=mapper.toAdminResponses(java.util.List.of(first,second));
+    assertThat(count.get()).isEqualTo(1);
+    assertThat(rows.getFirst().getProgressionBadge()).isEqualTo(badge);
+    assertThat(rows.getLast().getProgressionBadge()).isNull();
+  }
 }
