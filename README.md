@@ -680,14 +680,22 @@ with `round_id` and `score`. Re-fetch your current note after confirmation:
 later edits never change the sealed receipt or get overwritten by replay.
 The command checks both live contexts again, locks the exact canonical film
 scopes, and copies only the caller's still-compatible source score into an
-empty destination. It never creates an entry or emits events, activity or XP.
+empty destination. It never creates an entry, publishes legacy notifications,
+or awards XP. When scoped collection realtime is explicitly enabled, only a
+genuine new rating in a revealed destination can produce a generic post-commit
+collection invalidation hint; hidden scoring and exact replays produce none.
 
 Application is off unless `ranking.rating-copy.apply-enabled=true`, a
 purpose-specific preview key/TTL are configured, and the independent receipt
 sweeper is configured and healthy. Explicitly configure
 `ranking.rating-copy.cleanup-batch-size` (1–100) and
 `ranking.rating-copy.cleanup-interval-seconds` (1–3600); there are no defaults
-and no dependency on the shared scheduling toggle. V15 records only the bounded
+and no dependency on the shared scheduling toggle. With Spring environment
+configuration these properties can be supplied as
+`RANKING_RATING_COPY_PREVIEW_KEY`, `RANKING_RATING_COPY_PREVIEW_TTL_SECONDS`,
+`RANKING_RATING_COPY_APPLY_ENABLED`, `RANKING_RATING_COPY_CLEANUP_BATCH_SIZE`,
+and `RANKING_RATING_COPY_CLEANUP_INTERVAL_SECONDS` (or configure the exact
+dotted property names above). Never commit key material. V15 records only the bounded
 operation ID, contextual destination and expiry. Logical expiry denies replay
 immediately, even if physical cleanup is delayed. Monitor the
 `moviemux.rating.copy.receipts` cleanup health, oldest-expired lag and bounded
@@ -714,7 +722,8 @@ The private no-store response contains only `items` in input order:
 0–10 score. `UNAVAILABLE` does not identify which relationship failed;
 `DESTINATION_EXISTS` and `SOURCE_INELIGIBLE` also return a null score.
 Duplicates are reported independently. This preview never needs the single-copy
-key or worker, issues no token and changes no ratings. There is no batch apply.
+key or worker, issues no token and changes no ratings. Applying selected pairs
+requires the separate explicit atomic endpoint described below.
 
 ### Manual canonical movie creation
 
