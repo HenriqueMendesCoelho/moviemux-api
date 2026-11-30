@@ -105,7 +105,7 @@ No test command should use production connection details.
 ### Required deployment database role
 
 The application runtime database login **must be named `moviemux_runtime`** in
-deployments. V23 and V24 refer to this exact PostgreSQL role when granting
+deployments. V23 and V24 (among later migrations) refer to this exact PostgreSQL role when granting
 `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on their new tables. Provision the
 role before running Flyway, with LOGIN and securely managed credentials, but
 without superuser, role/database creation, replication, bypass-RLS, ownership,
@@ -692,7 +692,13 @@ operation ID, contextual destination and expiry. Logical expiry denies replay
 immediately, even if physical cleanup is delayed. Monitor the
 `moviemux.rating.copy.receipts` cleanup health, oldest-expired lag and bounded
 expired count (capped at batch size + 1). Cleanup removes only receipt rows,
-never scores. No production activation is part of this change.
+never scores. V33 explicitly grants the required pre-provisioned
+`moviemux_runtime` role SELECT, INSERT, DELETE and column UPDATE(expires_at)
+on the existing receipt table. The column-level UPDATE is necessary for
+PostgreSQL row locks, not for modifying destination identity or receipt data.
+Verify V33 has run and cleanup is healthy under the runtime login before
+enabling copy application. No broad privileges or production activation
+are part of this change.
 
 ### Previewing several own-rating pairs
 
