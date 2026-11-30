@@ -99,6 +99,84 @@ class FlywayMigrationIT {
     }
 
     @Test
+    void pendingPremiumMigrationsGrantOnlyNewTableDmlToExistingRuntimeRole() throws Exception {
+        // The integration harness is restricted to an explicitly disposable local database.
+        // Never alter or drop a role supplied by someone else's fixture/installation.
+        assertThat(count("select count(*) from pg_roles where rolname='moviemux_runtime'")).isZero();
+        String absentSchema = schema + "_absent";
+        try (var c = connection(); var st = c.createStatement()) {
+            st.execute("create schema " + absentSchema);
+            try {
+                var absent = configuration().schemas(absentSchema).defaultSchema(absentSchema).load();
+                assertThat(absent.migrate().migrationsExecuted).isEqualTo(24);
+                assertThat(count("select count(*) from pg_roles where rolname='moviemux_runtime'")).isZero();
+                assertThat(absent.migrate().migrationsExecuted).isZero();
+            } finally {
+                st.execute("drop schema " + absentSchema + " cascade");
+            }
+        }
+
+        assertThat(configuration().target("22").load().migrate().migrationsExecuted).isEqualTo(22);
+        try (var c = connection(); var st = c.createStatement()) {
+            st.execute("create role moviemux_runtime login password 'synthetic-migration-fixture'");
+            try {
+                st.execute("grant usage on schema " + schema + " to moviemux_runtime");
+                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(latestFlyway().migrate().migrationsExecuted).isZero();
+
+                // Real login, not SET ROLE or a privileged datasource.
+                try (var runtime = DriverManager.getConnection(url, "moviemux_runtime", "synthetic-migration-fixture");
+                     var r = runtime.createStatement()) {
+                    r.execute("set search_path to " + schema);
+                    try (var who = r.executeQuery("select current_user, session_user")) {
+                        assertThat(who.next()).isTrue();
+                        assertThat(who.getString(1)).isEqualTo("moviemux_runtime");
+                        assertThat(who.getString(2)).isEqualTo("moviemux_runtime");
+                    }
+                    for (String table : List.of("user_preferred_movie_collection", "ranking_movie_rating_recovery")) {
+                        for (String privilege : List.of("SELECT", "INSERT", "UPDATE", "DELETE")) {
+                            try (var acl = r.executeQuery("select has_table_privilege(current_user,'"
+                                    + table + "','" + privilege + "')")) {
+                                assertThat(acl.next()).isTrue();
+                                assertThat(acl.getBoolean(1)).as(table + " " + privilege).isTrue();
+                            }
+                        }
+                        for (String privilege : List.of("TRUNCATE", "REFERENCES", "TRIGGER",
+                                "SELECT WITH GRANT OPTION", "INSERT WITH GRANT OPTION",
+                                "UPDATE WITH GRANT OPTION", "DELETE WITH GRANT OPTION")) {
+                            try (var acl = r.executeQuery("select has_table_privilege(current_user,'"
+                                    + table + "','" + privilege + "')")) {
+                                assertThat(acl.next()).isTrue();
+                                assertThat(acl.getBoolean(1)).as(table + " " + privilege).isFalse();
+                            }
+                        }
+                        try (var rows = r.executeQuery("select count(*) from " + table)) {
+                            assertThat(rows.next()).isTrue();
+                            assertThat(rows.getLong(1)).isZero();
+                        }
+                    }
+                    try (var acl = r.executeQuery("select has_schema_privilege(current_user,current_schema(),'CREATE'), "
+                            + "has_table_privilege(current_user,'flyway_schema_history','INSERT,UPDATE,DELETE'), "
+                            + "has_table_privilege(current_user,'legacy_board_cutover','INSERT,UPDATE,DELETE'), "
+                            + "has_table_privilege(current_user,'ranking_movie_rating','INSERT,UPDATE,DELETE')")) {
+                        assertThat(acl.next()).isTrue();
+                        for (int column = 1; column <= 4; column++) assertThat(acl.getBoolean(column)).isFalse();
+                    }
+                }
+                assertThat(count("select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace "
+                        + "cross join lateral aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a "
+                        + "where n.nspname='" + schema + "' and c.relname in "
+                        + "('user_preferred_movie_collection','ranking_movie_rating_recovery') and a.grantee=0")).isZero();
+            } finally {
+                // Dropping only this test schema removes its own dependent grants.
+                st.execute("drop schema " + schema + " cascade");
+                st.execute("drop role moviemux_runtime");
+                schema = null;
+            }
+        }
+    }
+
+    @Test
     void completeCatalogMatchesHistoricalExportIncludingAllTwelveForeignKeys() throws Exception {
         configuration().target("1").load().migrate();
         String historical = schema + "_historical";

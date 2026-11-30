@@ -25,3 +25,14 @@ end;
 $$;
 create trigger live_rating_supersedes_recovery after insert on ranking_movie_rating
 for each row execute function supersede_own_rating_recovery();
+
+-- The invoker trigger also needs this DML on ordinary live-rating writes.
+do $$
+begin
+    if exists (select 1 from pg_catalog.pg_roles where rolname = 'moviemux_runtime') then
+        grant select, insert, update, delete on table ranking_movie_rating_recovery to moviemux_runtime;
+    else
+        raise notice 'Role moviemux_runtime is absent; V24 runtime grants not applied (no role created).';
+    end if;
+end;
+$$;

@@ -102,6 +102,32 @@ for inspecting the deployment database, checking PostgreSQL compatibility,
 rehearsing restoration, or reviewing application-version compatibility and locks.
 No test command should use production connection details.
 
+### Required deployment database role
+
+The application runtime database login **must be named `moviemux_runtime`** in
+deployments. V23 and V24 refer to this exact PostgreSQL role when granting
+`SELECT`, `INSERT`, `UPDATE`, and `DELETE` on their new tables. Provision the
+role before running Flyway, with LOGIN and securely managed credentials, but
+without superuser, role/database creation, replication, bypass-RLS, ownership,
+or membership in the migration operator role. Retain the previously reviewed
+runtime DML and schema USAGE privileges for existing tables.
+
+Use `DB_USER=moviemux_runtime` and the runtime password for the application
+datasource. Configure the independently authorized migration operator through
+`SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` and, if needed,
+`SPRING_FLYWAY_URL` for the same reviewed database and schema. Do not use the
+migration operator (including postgres) as the runtime datasource identity.
+
+If `moviemux_runtime` is absent, each migration emits an explicit NOTICE and
+does not create the role or grant privileges to PUBLIC. This accommodates a
+standalone disposable test database, not a supported deployment configuration;
+provisioning the role after the migrations have run does not replay those grants.
+A failed GRANT when the role exists is not suppressed. In a deployment, verify
+the role and its effective privileges before startup. V24's rating insert
+trigger also requires DELETE on the recovery table even when creating an
+ordinary live rating. Do not compensate for missing privileges by switching
+the runtime to the Flyway operator or by granting ALL.
+
 ## Test maintenance
 
 Use synthetic fixtures, a fixed clock where time matters, and loopback HTTP stubs.
