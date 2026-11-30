@@ -944,3 +944,14 @@ public digest checks remain independent. Migration requires the standard
 Flyway operator and pre-provisioned moviemux_runtime role. Preserve current
 backup and restore validation. An older application may not understand
 UNLISTED records, so use a tested compatible rollback or validated backup.
+
+### Discover public collections
+
+Anonymous GET `/public/movies/collections` (alias `/public/rankings`)
+lists only nonarchived PUBLIC collection IDs and names, separate from the
+member-only collection directory. Optional `q` is a literal
+case-insensitive name substring (maximum 100 Unicode code points).
+`limit` defaults to 20 (1–50), and `after` is the previous page's
+`next_cursor` with the same query. Responses are no-store and expose no
+owner, membership, token or hidden rating information. UNLISTED and PRIVATE
+never appear.

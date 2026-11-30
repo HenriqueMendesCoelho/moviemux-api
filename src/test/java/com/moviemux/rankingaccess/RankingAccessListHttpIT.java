@@ -2157,7 +2157,7 @@ class RankingAccessListHttpIT {
           else assertThat(JSON.readTree(rejected.body()).required("code").asText()).isEqualTo("ranking.not_found");
         }
       }
-      for(var alias:List.of(request(prefix,null,Map.of()),request(path+"/rating",null,Map.of()))) {
+      for(var alias:List.of(request(path+"/rating",null,Map.of()))) {
         assertThat(alias.status()).isEqualTo(404);
         assertThat(alias.headers().firstValue("Cache-Control")).hasValueSatisfying(v->assertThat(v).contains("no-store"));
         assertThat(alias.body().required("code").asText()).isEqualTo("ranking.not_found");
@@ -2746,6 +2746,33 @@ class RankingAccessListHttpIT {
   private void assertInvitationMissing(HttpResponse<String> response) throws Exception {
     assertThat(response.statusCode()).isEqualTo(404);
     assertThat(JSON.readTree(response.body()).required("code").asText()).isEqualTo("ranking.invitation_not_found");
+  }
+
+  @Test void publicDiscoveryOnlyListsLivePublicCollectionsWithLiteralBoundedSearch() throws Exception {
+    var owner=user(false);UUID first=ranking(owner,"PUBLIC"), second=ranking(owner,"PUBLIC"),
+        hidden=ranking(owner,"PRIVATE"), unlisted=ranking(owner,"PRIVATE"), archived=ranking(owner,"PUBLIC");
+    jdbc.update("update "+table("ranking")+" set name='Cinema 100%' where id in (?,?,?,?)",first,hidden,unlisted,archived);
+    jdbc.update("update "+table("ranking")+" set name='Cinema other' where id=?",second);
+    assertThat(admissionRequest(owner,"PUT",unlisted,"/settings/visibility","{\"visibility\":\"UNLISTED\"}").statusCode()).isEqualTo(200);
+    jdbc.update("update "+table("ranking")+" set archived_at=now() where id=?",archived);
+    var firstPage=request(PUBLIC_COLLECTIONS+"?limit=1",null,Map.of());
+    assertThat(firstPage.status()).isEqualTo(200);
+    assertThat(fields(firstPage.body())).containsExactlyInAnyOrder("items","next_cursor");
+    assertThat(fields(firstPage.body().get("items").get(0))).containsExactlyInAnyOrder("ranking_id","ranking_name");
+    var page2=request(PUBLIC_COLLECTIONS+"?limit=1&after="+firstPage.body().get("next_cursor").asText(),null,Map.of());
+    assertThat(page2.status()).isEqualTo(200);
+    assertThat(page2.body().get("next_cursor").isNull()).isTrue();
+    Set<String> ids=Set.of(firstPage.body().get("items").get(0).get("ranking_id").asText(),
+        page2.body().get("items").get(0).get("ranking_id").asText());
+    assertThat(ids).containsExactlyInAnyOrder(first.toString(),second.toString());
+    var literal=request(LEGACY_PUBLIC_COLLECTIONS+"?q=100%25",null,Map.of());
+    assertThat(literal.status()).isEqualTo(200);
+    assertThat(literal.body().get("items").size()).isEqualTo(1);
+    assertThat(literal.body().get("items").get(0).get("ranking_id").asText()).isEqualTo(first.toString());
+    assertThat(request(PUBLIC_COLLECTIONS+"?limit=51",null,Map.of()).status()).isEqualTo(400);
+    assertThat(request(PUBLIC_COLLECTIONS+"?q=x&q=y",null,Map.of()).status()).isEqualTo(400);
+    assertThat(admissionRequest(owner,"PUT",first,"/settings/visibility","{\"visibility\":\"PRIVATE\"}").statusCode()).isEqualTo(200);
+    assertThat(request(PUBLIC_COLLECTIONS+"?q=100%25",null,Map.of()).body().get("items").size()).isZero();
   }
 
   private HttpResponse<String> shared(Account account,String method,String path,String token) throws Exception {
