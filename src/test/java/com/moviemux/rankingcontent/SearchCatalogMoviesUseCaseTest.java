@@ -64,6 +64,14 @@ class SearchCatalogMoviesUseCaseTest {
     assertThat(item.releaseDate()).isNull();
   }
 
+  @Test void providerIdentityIsNullableAndNeverRoundedOrInvented() {
+    UUID movieId = UUID.randomUUID();
+    for (Long invalid : java.util.Arrays.asList(null, 0L, -1L, 9_007_199_254_740_992L, Long.MAX_VALUE))
+      assertThat(new Item(movieId, "Catalog", null, null, null, invalid).tmdbId()).isNull();
+    for (Long valid : List.of(1L, 913730L, 9_007_199_254_740_991L))
+      assertThat(new Item(movieId, "Catalog", null, null, null, valid).tmdbId()).isEqualTo(valid);
+  }
+
   @Test void twentiethPageDoesNotAskAdapterForTheNextPage() {
     var useCase = new SearchCatalogMoviesUseCaseImpl((r, a, q, l, o, n) -> {
       assertThat(q).isEqualTo("%_");

@@ -38,9 +38,9 @@ public class SearchCatalogMoviesPostgresAdapter implements SearchCatalogMovies {
             select 1 from ranking_membership_grant g
             where g.ranking_id=r.id and g.user_id=:actor and g.capability='ADD_ENTRY'))
         )
-        select a.archived, p.movie_id, p.title, p.release_date,p.poster_path,p.entry_id
+        select a.archived, p.movie_id, p.title, p.release_date,p.poster_path,p.entry_id,p.tmdb_id
         from allowed a left join lateral (
-          select m.id as movie_id, titles.display_title as title, m.release_date,m.url_image poster_path,e.entry_id
+          select m.id as movie_id, titles.display_title as title, m.release_date,m.url_image poster_path,e.entry_id,m.tmdb_id
           from movie m
           left join ranking_movie_entry e on e.ranking_id=:rank and e.movie_id=m.id and e.removed_at is null
           cross join lateral (
@@ -68,7 +68,7 @@ public class SearchCatalogMoviesPostgresAdapter implements SearchCatalogMovies {
       var result = new ArrayList<Item>();
       do {
         UUID id = rows.getObject("movie_id", UUID.class);
-        if (id != null) result.add(new Item(id, rows.getString("title"), rows.getObject("release_date", LocalDate.class),rows.getString("poster_path"),rows.getObject("entry_id",UUID.class)));
+        if (id != null) result.add(new Item(id, rows.getString("title"), rows.getObject("release_date", LocalDate.class),rows.getString("poster_path"),rows.getObject("entry_id",UUID.class),rows.getObject("tmdb_id",Long.class)));
       } while (rows.next());
       return List.copyOf(result);
     });

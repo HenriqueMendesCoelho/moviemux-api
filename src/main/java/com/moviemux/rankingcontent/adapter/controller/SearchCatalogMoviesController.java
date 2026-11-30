@@ -51,7 +51,7 @@ public class SearchCatalogMoviesController {
         && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
     var result = catalog.search(actor, UUID.fromString(rankingId), body.get("query").textValue(),
         body.get("page").intValue(), body.get("language").textValue());
-    var items = result.items().stream().map(item -> new ItemResponse(item.movieId(), item.title(), item.releaseDate(),item.posterPath(),item.alreadyAdded(),item.entryId())).toList();
+    var items = result.items().stream().map(item -> new ItemResponse(item.movieId(), item.title(), item.releaseDate(),item.posterPath(),item.alreadyAdded(),item.entryId(),item.tmdbId())).toList();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SearchResponse(items, result.page(), result.hasMore()));
   }
 
@@ -73,7 +73,7 @@ public class SearchCatalogMoviesController {
   public record SearchResponse(List<ItemResponse> items, int page, boolean hasMore) {}
 
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record ItemResponse(UUID movieId, String title, LocalDate releaseDate,String posterPath,boolean alreadyAdded,UUID entryId) {}
+  public record ItemResponse(UUID movieId, String title, LocalDate releaseDate,String posterPath,boolean alreadyAdded,UUID entryId,Long tmdbId) {}
 
   @ExceptionHandler(InvalidCatalogMovieSearchException.class)
   public ResponseEntity<Map<String, String>> invalid() { return error(HttpStatus.BAD_REQUEST, "ranking.invalid_catalog_search"); }
