@@ -222,6 +222,31 @@ class FlywayMigrationIT {
     }
 
     @Test
+    void v30ReservesHistoricalContextualRatingsAndInclusionsWithoutAwardingXp() throws Exception {
+        assertThat(configuration().target("29").load().migrate().migrationsExecuted).isEqualTo(29);
+        UUID owner=UUID.randomUUID(), rank=UUID.randomUUID(), film=UUID.randomUUID(), entry=UUID.randomUUID(), author=UUID.randomUUID(), round=UUID.randomUUID();
+        try(var c=connection();var st=c.createStatement()){
+            st.execute("set search_path to "+schema);
+            st.execute("insert into \"user\"(id,created_at,email,name,password) values ('"+owner+"',now(),'"+owner+"@example.invalid','Synthetic','synthetic')");
+            c.setAutoCommit(false);
+            st.execute("insert into ranking(id,owner_user_id,visibility,admission,created_at) values ('"+rank+"','"+owner+"','PRIVATE','INVITATION',now())");
+            st.execute("insert into ranking_membership(ranking_id,user_id,active,created_at) values ('"+rank+"','"+owner+"',true,now())");
+            c.commit();c.setAutoCommit(true);
+            st.execute("insert into movie(id,created_at,legacy_eligible,english_title) values ('"+film+"',now(),false,'Synthetic')");
+            st.execute("insert into ranking_author_identity(ranking_id,author_id,account_id,deleted_public_code) values ('"+rank+"','"+author+"','"+owner+"','"+UUID.randomUUID()+"')");
+            st.execute("insert into ranking_movie_entry(ranking_id,entry_id,movie_id,added_by_author_id,created_at) values ('"+rank+"','"+entry+"','"+film+"','"+author+"',now())");
+            st.execute("insert into ranking_movie_round(ranking_id,entry_id,round_id,round_number,created_at,revealed) values ('"+rank+"','"+entry+"','"+round+"',1,now(),false)");
+            st.execute("insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at) values ('"+rank+"','"+round+"','"+author+"',7,now())");
+        }
+        var v30=configuration().target("30").load();
+        assertThat(v30.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(v30.migrate().migrationsExecuted).isZero();
+        assertThat(count("select count(*) from "+schema+".progression_claim where account_id='"+owner+"' and item_id='"+film+"' and units=0")).isEqualTo(2);
+        assertThat(count("select count(*) from "+schema+".progression_account")).isZero();
+        assertThat(count("select score from "+schema+".ranking_movie_rating where round_id='"+round+"'")).isEqualTo(7);
+    }
+
+    @Test
     void v25PreservesV24EntriesAndConstrainsOnlyNewNullableNote() throws Exception {
         assertThat(configuration().target("24").load().migrate().migrationsExecuted).isEqualTo(24);
         UUID owner=UUID.randomUUID(), rank=UUID.randomUUID(), film=UUID.randomUUID(), entry=UUID.randomUUID();
