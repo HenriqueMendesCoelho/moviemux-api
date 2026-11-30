@@ -996,3 +996,17 @@ and ownership history protect account deletion pending a separate lifecycle
 workflow. New migration must use the operator and explicit runtime role.
 
 The account projection also includes the highest milestone badge (10–100 by 10, 200–1000 by 100; null below level 10) and separate Legacy medal. Platform admins can read/set Legacy with `GET/PUT /api/monolith/progression/admin/accounts/{accountId}/legacy-badge` and a single boolean `granted`. V32 adds current state and private immutable audit. No medals are assigned by date; awards do not modify XP or access.
+
+### Applying selected own-rating pairs atomically
+The existing bulk comparison stays read-only. After selecting explicitly
+READY items, obtain each existing sealed single-copy preview token. Confirm
+once with POST `/movies/collections/{destinationRankingId}/ratings/me/copy-bulk-apply`
+(and exact `/rankings` alias), body
+`{"source_ranking_id":"...","items":[{"destination_entry_id":"...","destination_round_id":"...","preview_token":"..."}]}`.
+One source, one destination, 1–50 distinct targets/tokens, no score or
+overwrite option. Every sealed item is checked before writes. Existing
+single-copy apply/receipt gates remain authoritative. New inserts and
+receipts roll back together on any failure; exact replay returns the
+ordered `{items:[{index,round_id,score}]}` receipts with 201 while valid.
+Never auto-create entries, modify source, overwrite a destination or
+mint XP. Refresh the comparison/own ratings after uncertainty or conflict.

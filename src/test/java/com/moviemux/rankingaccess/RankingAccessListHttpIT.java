@@ -1982,6 +1982,52 @@ class RankingAccessListHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from ranking_rating_copy_receipt",Long.class)).isEqualTo(1);
   }
 
+  @Test void atomicBulkCopyRollsBackEveryNewItemOnLaterStaleAndReplaysExactReceipts() throws Exception {
+    var first=seedCopyApply();var actor=first.owner();
+    UUID source2=seedRevealEntry(first.sourceRank()),target2=UUID.randomUUID();
+    jdbc.update("""
+        insert into ranking_movie_entry(ranking_id,entry_id,movie_id,created_at)
+        select ?,?,movie_id,now() from ranking_movie_entry where ranking_id=? and entry_id=?
+        """,first.targetRank(),target2,first.sourceRank(),source2);
+    UUID from2=seedRound(first.sourceRank(),source2,1,false,4000),to2=seedRound(first.targetRank(),target2,1,false,4000);
+    UUID author=jdbc.queryForObject("select author_id from ranking_author_identity where ranking_id=? and account_id=?",UUID.class,first.sourceRank(),actor.id());
+    jdbc.update("insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at) values (?,?,?,?,now())",
+        first.sourceRank(),from2,author,7);
+    var second=new ApplyCopyFixture(actor,first.sourceRank(),source2,from2,first.targetRank(),target2,to2);
+    String token1=issueCopyToken(first,COLLECTIONS+first.targetPath());
+    String token2=issueCopyToken(second,COLLECTIONS+second.targetPath());
+    String path=COLLECTIONS+"/"+first.targetRank()+"/ratings/me/copy-bulk-apply";
+    var item1=JSON.createObjectNode().put("destination_entry_id",first.targetEntry().toString())
+        .put("destination_round_id",first.targetRound().toString()).put("preview_token",token1);
+    var item2=JSON.createObjectNode().put("destination_entry_id",target2.toString())
+        .put("destination_round_id",to2.toString()).put("preview_token",token2);
+    // Both tokens were originally READY. Change only the later source after sealing.
+    jdbc.update("update ranking_movie_rating set score=6,updated_at=clock_timestamp() where ranking_id=? and round_id=?",
+        first.sourceRank(),from2);
+    var before=copyAffectedRows();
+    var stale=copyPreview(actor,path,bulkPayload(first.sourceRank(),item1,item2));
+    assertThat(stale.status()).isEqualTo(409);assertThat(stale.body().get("code").asText()).isEqualTo("ranking.rating_copy_stale");
+    assertThat(copyAffectedRows()).isEqualTo(before);
+    assertThat(jdbc.queryForObject("select count(*) from ranking_rating_copy_receipt",Long.class)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from progression_claim where account_id=?",Long.class,actor.id())).isZero();
+    assertThat(copyPreview(actor,path,bulkPayload(first.sourceRank(),item1,item1)).status()).isEqualTo(400);
+    assertThat(copyPreview(actor,path,bulkPayload(UUID.randomUUID(),item1,item2)).status()).isEqualTo(404);
+    assertThat(copyPreview(user(true),path,bulkPayload(first.sourceRank(),item1,item2)).status()).isEqualTo(404);
+    item2.put("preview_token",issueCopyToken(second,COLLECTIONS+second.targetPath()));
+    var success=copyPreview(actor,path,bulkPayload(first.sourceRank(),item1,item2));
+    assertThat(success.status()).isEqualTo(201);assertThat(success.body().get("items").size()).isEqualTo(2);
+    assertThat(success.body().get("items").get(0).get("index").asInt()).isZero();
+    assertThat(success.body().get("items").get(0).get("score").asInt()).isZero();
+    assertThat(success.body().get("items").get(1).get("round_id").asText()).isEqualTo(to2.toString());
+    assertThat(success.body().get("items").get(1).get("score").asInt()).isEqualTo(6);
+    assertThat(jdbc.queryForObject("select count(*) from ranking_movie_rating where ranking_id=?",Long.class,first.targetRank())).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select count(*) from ranking_rating_copy_receipt",Long.class)).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select coalesce(sum(units),0) from progression_claim where account_id=?",Long.class,actor.id())).isZero();
+    var replay=copyPreview(actor,path,bulkPayload(first.sourceRank(),item1,item2));
+    assertThat(replay.status()).isEqualTo(201);assertThat(replay.body()).isEqualTo(success.body());
+    assertThat(jdbc.queryForObject("select count(*) from ranking_rating_copy_receipt",Long.class)).isEqualTo(2);
+  }
+
   private record ApplyCopyFixture(Account owner,UUID sourceRank,UUID sourceEntry,UUID sourceRound,UUID targetRank,
       UUID targetEntry,UUID targetRound) {
     String targetPath(){return "/"+targetRank+"/entries/"+targetEntry+"/rounds/"+targetRound+"/rating/me";}
