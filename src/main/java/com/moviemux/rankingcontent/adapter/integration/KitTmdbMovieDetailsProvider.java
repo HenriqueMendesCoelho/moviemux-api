@@ -4,11 +4,14 @@ import com.moviemux.kronusintegrationtool.domain.exception.IntegrationFailure;
 import com.moviemux.kronusintegrationtool.domain.usecase.MovieSumaryUseCase;
 import com.moviemux.rankingcontent.domain.exception.TmdbProviderFailureException;
 import com.moviemux.rankingcontent.domain.model.TmdbMovieCandidate;
+import com.moviemux.rankingcontent.domain.model.TmdbPickerMovie;
+import java.util.regex.Pattern;
 import com.moviemux.rankingcontent.domain.port.TmdbMovieDetailsProvider;
 import org.springframework.stereotype.Component;
 
 @Component
 public class KitTmdbMovieDetailsProvider implements TmdbMovieDetailsProvider {
+  private static final Pattern YOUTUBE_KEY = Pattern.compile("[A-Za-z0-9_-]{11}");
   private final MovieSumaryUseCase summary;
 
   public KitTmdbMovieDetailsProvider(MovieSumaryUseCase summary) { this.summary = summary; }
@@ -20,8 +23,8 @@ public class KitTmdbMovieDetailsProvider implements TmdbMovieDetailsProvider {
       // The historical KIT adapter puts its PT image in the English field. Reuse
       // that verified image as unlocalized; do not introduce a new legacy mapping.
       return new TmdbMovieCandidate(value.getTmdbId(), value.getImdbId(), value.getPortugueseTitle(),
-          value.getEnglishTitle(), value.getOriginalTitle(), value.getDirector(), value.getUrlImageEnglish(),
-          value.getPortugueseUrlTrailer(), value.getEnglishUrlTrailer(), value.getDescription(),
+          value.getEnglishTitle(), value.getOriginalTitle(), value.getDirector(), poster(value.getUrlImageEnglish()),
+          trailer(value.getPortugueseUrlTrailer()), trailer(value.getEnglishUrlTrailer()), value.getDescription(),
           value.getReleaseDate(), value.getRuntime());
     } catch (IntegrationFailure failure) {
       var status = failure.getStatus();
@@ -32,5 +35,16 @@ public class KitTmdbMovieDetailsProvider implements TmdbMovieDetailsProvider {
         case TRANSPORT -> TmdbProviderFailureException.transport();
       };
     }
+  }
+
+  // Only the exact KIT formats are normalized. Leave all other values unchanged
+  // for the existing domain validator; do not turn malformed input into a URL.
+  private static String poster(String value) {
+    return TmdbPickerMovie.isSafePosterPath(value) ? "https://image.tmdb.org/t/p/original" + value : value;
+  }
+
+  private static String trailer(String value) {
+    return value != null && YOUTUBE_KEY.matcher(value).matches()
+        ? "https://www.youtube.com/watch?v=" + value : value;
   }
 }

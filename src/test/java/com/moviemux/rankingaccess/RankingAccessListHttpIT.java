@@ -149,6 +149,24 @@ class RankingAccessListHttpIT {
         exchange.close();
         return;
       }
+      if (path.equals("/api/v1/tmdb/movie/1226863/summary")
+          || path.equals("/api/v1/tmdb/movie/1226864/summary")) {
+        TMDB_CALLS.incrementAndGet();
+        boolean malformed=path.contains("1226864");
+        var payload=JSON.createObjectNode().put("tmdb_id",malformed?1226864:1226863)
+            .put("imdb_id",malformed?"tt28650489":"tt28650488")
+            .put("portuguese_title","Synthetic upcoming film").put("english_title","Synthetic upcoming film")
+            .put("original_title","Synthetic upcoming film").put("director","Synthetic directors")
+            .put("url_image_portuguese",malformed?"/../unsafe.jpg":"/b3WeTp42eJSRuE4UZfyPCOJW4c.jpg")
+            .put("url_image_english","/eJGWx219ZcEMVQJhAgMiqo8tYY.jpg")
+            .put("portuguese_url_trailer","HRyy_FdyieU").put("english_url_trailer","En5QZmL5R1s")
+            .put("description","Synthetic upcoming synopsis")
+            .put("release_date","2026-04-01").put("runtime",95);
+        byte[] bytes=payload.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type","application/json");
+        exchange.sendResponseHeaders(200,bytes.length);
+        exchange.getResponseBody().write(bytes);exchange.close();return;
+      }
       if (path.matches("/api/v1/tmdb/movie/82000[1-7]/summary")) {
         TMDB_CALLS.incrementAndGet();
         int id = Integer.parseInt(path.substring(base.length(), path.length() - "/summary".length()));
@@ -1023,6 +1041,30 @@ class RankingAccessListHttpIT {
         .timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+actor.token())
         .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.toString())).build();
     return http.send(post,HttpResponse.BodyHandlers.ofString());
+  }
+
+  @Test void contextualTmdbImportNormalizesActualKitMediaShapeAndRejectsUnsafePath() throws Exception {
+    var owner=user(false);UUID rank=ranking(owner,"PRIVATE");
+    var imported=importTmdb(owner,rank,1226863);
+    assertThat(imported.statusCode()).isEqualTo(201);
+    var result=JSON.readTree(imported.body());
+    assertThat(fields(result)).containsExactly("entry_id");
+    var canonical=jdbc.queryForMap("select url_image,portuguese_url_trailer,english_url_trailer,legacy_eligible from movie where tmdb_id=1226863");
+    assertThat(canonical).containsEntry("url_image","https://image.tmdb.org/t/p/original/b3WeTp42eJSRuE4UZfyPCOJW4c.jpg")
+        .containsEntry("portuguese_url_trailer","https://www.youtube.com/watch?v=HRyy_FdyieU")
+        .containsEntry("english_url_trailer","https://www.youtube.com/watch?v=En5QZmL5R1s")
+        .containsEntry("legacy_eligible",false);
+    assertThat(TMDB_CALLS.get()).isEqualTo(1);
+    var retry=importTmdb(owner,rank,1226863);
+    assertThat(retry.statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(retry.body())).isEqualTo(result);
+    assertThat(TMDB_CALLS.get()).isEqualTo(1);
+    var unsafe=importTmdb(owner,rank,1226864);
+    assertThat(unsafe.statusCode()).isEqualTo(502);
+    assertThat(JSON.readTree(unsafe.body()).required("code").asText()).isEqualTo("ranking.tmdb_invalid_response");
+    assertThat(jdbc.queryForObject("select count(*) from movie where tmdb_id=1226864",Long.class)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from ranking_movie_entry",Long.class)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from ranking_movie_round",Long.class)).isEqualTo(1);
   }
 
   @Test void contextualTmdbImportAuthorizesAndReusesWithoutLegacySideEffects() throws Exception {
