@@ -78,5 +78,22 @@ class ReadPublicRankingUseCaseTest {
     assertThatThrownBy(() -> useCase.entries(RANK,FIRST,1)).isInstanceOf(RankingEntriesDeniedException.class);
   }
 
+  @Test void sharedUsesCurrentDigestAndSamePageInvariants() {
+    var token=com.moviemux.ranking.domain.model.RankingShareToken.generate();
+    var digest=com.moviemux.ranking.domain.model.RankingShareToken.digest(token);
+    assertThatThrownBy(()->useCase.sharedSummary("invalid")).isInstanceOf(RankingEntriesDeniedException.class);
+    assertThatThrownBy(()->useCase.sharedEntries(null,null,20)).isInstanceOf(RankingEntriesDeniedException.class);
+    when(port.sharedSummary(digest)).thenReturn(Optional.empty(),Optional.of(new PublicRankingSummary(null,null)),
+        Optional.of(new PublicRankingSummary(RANK,"Shared")));
+    assertThatThrownBy(()->useCase.sharedSummary(token)).isInstanceOf(RankingEntriesDeniedException.class);
+    assertThatThrownBy(()->useCase.sharedSummary(token)).isInstanceOf(RankingEntriesDeniedException.class);
+    assertThat(useCase.sharedSummary(token).rankingId()).isEqualTo(RANK);
+    assertThatThrownBy(()->useCase.sharedEntries(token,null,0)).isInstanceOf(InvalidPublicRankingPageException.class);
+    when(port.sharedEntries(digest,null,2)).thenReturn(Optional.of(List.of(row(FIRST),row(LAST))));
+    assertThat(useCase.sharedEntries(token,null,1).nextCursor()).isEqualTo(FIRST);
+    verify(port,never()).summary(any());
+    verify(port,never()).entries(any(),any(),anyInt());
+  }
+
   private static PublicRankingEntry row(UUID id) { return new PublicRankingEntry(id,"Film",BigInteger.ZERO,BigInteger.ZERO); }
 }

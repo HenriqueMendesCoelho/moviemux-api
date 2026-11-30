@@ -16,11 +16,13 @@ public class JoinOpenRankingPostgresAdapter implements JoinOpenRanking {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public boolean join(UUID rankingId, UUID actorId) {
-    var params = Map.of("rank", rankingId, "actor", actorId);
+  public boolean join(UUID rankingId, UUID actorId) { return join(rankingId,actorId,false); }
+
+  boolean join(UUID rankingId,UUID actorId,boolean shared) {
+    var params = Map.<String,Object>of("rank", rankingId, "actor", actorId,"shared",shared);
     // Serialize with all membership, ownership and admission changes on this ranking.
     if (jdbc.queryForList("""
-        select id from ranking where id=:rank and admission='OPEN' and archived_at is null for update
+        select id from ranking where id=:rank and admission='OPEN' and archived_at is null and (visibility<>'UNLISTED' or :shared) for update
         """, params, UUID.class).isEmpty()) return false;
 
     if (jdbc.queryForList("""
@@ -54,7 +56,7 @@ public class JoinOpenRankingPostgresAdapter implements JoinOpenRanking {
     return true;
   }
 
-  private void consumePending(Map<String,UUID> params) {
+  private void consumePending(Map<String,Object> params) {
     jdbc.update("delete from ranking_admission_request where ranking_id=:rank and applicant_user_id=:actor",params);
   }
 }

@@ -38,7 +38,9 @@ public class SecurityConfig {
 	private static final String[] PUBLIC_MATCHERS = { "/public/**" };
 	private static final String[] PUBLIC_RANKING_GET = {
 			"/public/movies/collections/{rankingId}", "/public/movies/collections/{rankingId}/entries",
-			"/public/rankings/{rankingId}", "/public/rankings/{rankingId}/entries"
+			"/public/rankings/{rankingId}", "/public/rankings/{rankingId}/entries",
+			"/public/movies/collections/shared", "/public/movies/collections/shared/entries",
+			"/public/rankings/shared", "/public/rankings/shared/entries"
 	};
 	private final UserDetailsService userDetailsService;
 	private final AuthenticationConfiguration authenticationConfiguration;

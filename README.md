@@ -917,3 +917,30 @@ role; no role creation or legacy data rewrite. Back up and validate a
 restore before deployment using the migration operator; verify runtime
 role grants. Application rollback leaves the additive queue table; database
 rollback requires a validated backup restore. Never edit an applied migration.
+
+### Unlisted collection shares (V28)
+
+Visibility accepts PUBLIC, PRIVATE or UNLISTED. UNLISTED is only accessible
+to an external viewer with the exact current random share token, not the
+collection UUID. The owner retrieves it with GET
+`/movies/collections/{rankingId}/settings/share` or rotates it with POST
+`/settings/share/rotate` and exactly `{"confirm":true}`. Leaving UNLISTED or
+rotating invalidates the previous token. Never place the token in URL path,
+query, analytics, logs or external notification; the browser share URL uses
+a fragment and the BFF forwards only the `X-MovieMux-Share` header.
+
+Anonymous GET `/public/movies/collections/shared` or `/shared/entries`
+provides the same safely revealed-only projection as public UUID reads.
+Authenticated token-scoped GET `/movies/collections/shared/admission` and
+POST `/shared/waitlist` or `/shared/join` verify current token and admission
+under the ranking lock. Membership remains an independent permission.
+
+V28 adds the token table with minimal runtime DML grants and expands the
+visibility constraint. Token digest is SHA-256; owner retrieval decrypts an
+AES-GCM envelope using the collection-bound key derived from JWT_SECRET.
+If JWT_SECRET changes, rotate unlisted tokens through the owner settings
+before attempting to redisplay their encrypted original values; live
+public digest checks remain independent. Migration requires the standard
+Flyway operator and pre-provisioned moviemux_runtime role. Preserve current
+backup and restore validation. An older application may not understand
+UNLISTED records, so use a tested compatible rollback or validated backup.

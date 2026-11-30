@@ -15,8 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 public class RankingVisibilitySettingsPostgresAdapter implements RankingVisibilitySettings {
   private final NamedParameterJdbcTemplate jdbc;
+  private final RankingShareTokensPostgresAdapter shares;
 
-  public RankingVisibilitySettingsPostgresAdapter(NamedParameterJdbcTemplate jdbc) { this.jdbc=jdbc; }
+  public RankingVisibilitySettingsPostgresAdapter(NamedParameterJdbcTemplate jdbc,RankingShareTokensPostgresAdapter shares) { this.jdbc=jdbc; this.shares=shares; }
 
   @Override public RankingVisibility current(UUID rankingId,UUID actorId) {
     return jdbc.queryForList("""
@@ -46,6 +47,10 @@ public class RankingVisibilitySettingsPostgresAdapter implements RankingVisibili
     if (current!=visibility && jdbc.update("update ranking set visibility=:visibility where id=:rank",
         Map.of("rank",rankingId,"visibility",visibility.name()))!=1)
       throw new DataIntegrityViolationException("Collection visibility unavailable");
+    if(current!=visibility) {
+      if(visibility==RankingVisibility.UNLISTED) shares.replace(rankingId);
+      else if(current==RankingVisibility.UNLISTED) shares.clear(rankingId);
+    }
     return visibility;
   }
 }

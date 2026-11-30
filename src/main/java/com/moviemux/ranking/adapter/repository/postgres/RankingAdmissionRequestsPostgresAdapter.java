@@ -18,12 +18,12 @@ public class RankingAdmissionRequestsPostgresAdapter implements RankingAdmission
   private final NamedParameterJdbcTemplate jdbc;
   public RankingAdmissionRequestsPostgresAdapter(NamedParameterJdbcTemplate jdbc) { this.jdbc=jdbc; }
 
-  private record LockedRank(UUID owner,RankingAdmission admission) {}
+  private record LockedRank(UUID owner,RankingAdmission admission,boolean unlisted) {}
   private LockedRank lock(UUID rank) {
     return jdbc.query("""
-        select owner_user_id,admission from ranking where id=:rank and archived_at is null for update
+        select owner_user_id,admission,visibility='UNLISTED' as unlisted from ranking where id=:rank and archived_at is null for update
         """,Map.of("rank",rank),(r,i)->new LockedRank(r.getObject("owner_user_id",UUID.class),
-        RankingAdmission.valueOf(r.getString("admission")))).stream().findFirst()
+        RankingAdmission.valueOf(r.getString("admission")),r.getBoolean("unlisted"))).stream().findFirst()
         .orElseThrow(RankingAccessDeniedException::new);
   }
 
@@ -71,21 +71,24 @@ public class RankingAdmissionRequestsPostgresAdapter implements RankingAdmission
     return new Settings(admission,count(rank));
   }
 
-  @Override public Discovery discover(UUID rank,UUID actor) {
+  @Override public Discovery discover(UUID rank,UUID actor) { return discover(rank,actor,false); }
+  Discovery discover(UUID rank,UUID actor,boolean shared) {
     var current=lock(rank);
     enabled(actor);
     var memberships=membership(rank,actor);
     State state=memberships.contains(true)?State.MEMBER:pending(rank,actor)?State.PENDING:State.NONE;
-    if (current.admission()==RankingAdmission.INVITATION && state==State.NONE)
+    if (current.unlisted() && !shared && state!=State.MEMBER) throw new RankingAccessDeniedException();
+    if (!shared && current.admission()==RankingAdmission.INVITATION && state==State.NONE)
       throw new RankingAccessDeniedException();
     if (!memberships.isEmpty() && !memberships.contains(true)) throw new RankingAccessDeniedException();
     return new Discovery(current.admission(),state);
   }
 
-  @Override public boolean request(UUID rank,UUID actor) {
+  @Override public boolean request(UUID rank,UUID actor) { return request(rank,actor,false); }
+  boolean request(UUID rank,UUID actor,boolean shared) {
     var current=lock(rank);
     enabled(actor);
-    if (current.admission()!=RankingAdmission.APPROVAL || !membership(rank,actor).isEmpty())
+    if ((current.unlisted() && !shared) || current.admission()!=RankingAdmission.APPROVAL || !membership(rank,actor).isEmpty())
       throw new RankingAccessDeniedException();
     if (pending(rank,actor)) return true;
     if (count(rank)>=MAX_PENDING) return false;

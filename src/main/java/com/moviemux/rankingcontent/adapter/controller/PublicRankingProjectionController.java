@@ -19,7 +19,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping({"/public/movies/collections/{rankingId}", "/public/rankings/{rankingId}"})
+@RequestMapping({"/public/movies/collections", "/public/rankings"})
 public class PublicRankingProjectionController {
   private static final Pattern UUID_PATTERN =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -29,7 +29,7 @@ public class PublicRankingProjectionController {
 
   public PublicRankingProjectionController(ReadPublicRankingUseCase rankings) { this.rankings = rankings; }
 
-  @GetMapping
+  @GetMapping("/{rankingId}")
   public ResponseEntity<SummaryResponse> summary(@PathVariable String rankingId, HttpServletRequest request) {
     UUID rank = scope(rankingId);
     var result = rankings.summary(rank);
@@ -38,7 +38,7 @@ public class PublicRankingProjectionController {
         .body(new SummaryResponse(result.rankingId(), result.rankingName()));
   }
 
-  @GetMapping("/entries")
+  @GetMapping("/{rankingId}/entries")
   public ResponseEntity<EntriesResponse> entries(@PathVariable String rankingId, HttpServletRequest request) {
     UUID rank = scope(rankingId);
     final Options options;
@@ -54,6 +54,37 @@ public class PublicRankingProjectionController {
     var items = result.items().stream()
         .map(item -> new ItemResponse(item.entryId(), item.title(), item.total(), item.votes())).toList();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new EntriesResponse(items, result.nextCursor()));
+  }
+
+  @GetMapping("/shared")
+  public ResponseEntity<SummaryResponse> sharedSummary(HttpServletRequest request) {
+    var token=token(request);
+    var result=rankings.sharedSummary(token);
+    if(request.getQueryString()!=null||hasBody(request)) throw new InvalidPublicRankingPageException();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        .body(new SummaryResponse(result.rankingId(),result.rankingName()));
+  }
+
+  @GetMapping("/shared/entries")
+  public ResponseEntity<EntriesResponse> sharedEntries(HttpServletRequest request) {
+    var token=token(request);
+    final Options options;
+    try {
+      if(hasBody(request)) throw new InvalidPublicRankingPageException();
+      options=options(request.getQueryString());
+    } catch(InvalidPublicRankingPageException invalid) {
+      rankings.sharedSummary(token);throw invalid;
+    }
+    var result=rankings.sharedEntries(token,options.after(),options.limit());
+    var items=result.items().stream().map(item->new ItemResponse(item.entryId(),item.title(),item.total(),item.votes())).toList();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new EntriesResponse(items,result.nextCursor()));
+  }
+
+  private static String token(HttpServletRequest request) {
+    var headers=java.util.Collections.list(request.getHeaders("X-MovieMux-Share"));
+    if(headers.size()!=1||!com.moviemux.ranking.domain.model.RankingShareToken.valid(headers.getFirst()))
+      throw new RankingEntriesDeniedException();
+    return headers.getFirst();
   }
 
   private Options options(String query) {

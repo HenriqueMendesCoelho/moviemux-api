@@ -63,7 +63,7 @@ class RankingVisibilitySettingsControllerTest {
 
   @Test void malformedOrExtraInputNeverUsesStorage() throws Exception {
     for(var body : List.of("","{}","null","[]","{\"visibility\":null}","{\"visibility\":0}","{\"visibility\":true}",
-        "{\"visibility\":\"public\"}","{\"visibility\":\"PUBLIC \"}","{\"visibility\":\"UNLISTED\"}",
+        "{\"visibility\":\"public\"}","{\"visibility\":\"PUBLIC \"}","{\"visibility\":\"UNKNOWN\"}",
         "{\"Visibility\":\"PUBLIC\"}","{\"visibility\":\"PUBLIC\",\"owner\":true}",
         "{\"visibility\":\"PRIVATE\",\"visibility\":\"PUBLIC\"}",PUBLIC+" {}",PUBLIC+" ".repeat(1024)))
       expect(HttpMethod.PUT,PATH,body,400,"ranking.invalid_visibility_settings");

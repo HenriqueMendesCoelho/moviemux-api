@@ -16,9 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class CreateRankingPostgresAdapter implements CreateRanking {
   private final NamedParameterJdbcTemplate jdbc;
+  private final RankingShareTokensPostgresAdapter shares;
 
-  public CreateRankingPostgresAdapter(NamedParameterJdbcTemplate jdbc) {
-    this.jdbc = jdbc;
+  public CreateRankingPostgresAdapter(NamedParameterJdbcTemplate jdbc,RankingShareTokensPostgresAdapter shares) {
+    this.jdbc = jdbc; this.shares=shares;
   }
 
   @Override
@@ -54,6 +55,7 @@ public class CreateRankingPostgresAdapter implements CreateRanking {
         select id,owner_user_id,true,created_at from created returning created_at
         """, Map.of("id", id, "actor", actor, "name", name,
         "visibility", visibility.name(), "admission", admission.name()), java.time.OffsetDateTime.class);
+    if(visibility==RankingVisibility.UNLISTED) shares.replace(id);
     return new RankingSummary(id, name, visibility, admission, EnumSet.allOf(RankingCapability.class), true, false, 0, 1, java.util.List.of(), createdAt, createdAt);
   }
 }

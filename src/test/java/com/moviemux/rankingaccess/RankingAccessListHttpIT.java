@@ -2748,6 +2748,55 @@ class RankingAccessListHttpIT {
     assertThat(JSON.readTree(response.body()).required("code").asText()).isEqualTo("ranking.invitation_not_found");
   }
 
+  private HttpResponse<String> shared(Account account,String method,String path,String token) throws Exception {
+    var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+path)).timeout(Duration.ofSeconds(10));
+    if(account!=null) builder.header("Authorization","Bearer "+account.token());
+    if(token!=null) builder.header("X-MovieMux-Share",token);
+    return http.send(builder.method(method,HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
+  }
+
+  @Test void unlistedRotationRequiresOwnerAndPreservesIndependentAdmission() throws Exception {
+    var owner=user(false);var visitor=user(true);var second=user(false);UUID rank=ranking(owner,"PRIVATE");
+    UUID entry=seedRevealEntry(rank);seedRound(rank,entry,1L,false,1);
+    String base=PUBLIC_COLLECTIONS+"/shared", auth=COLLECTIONS+"/shared";
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/visibility","{\"visibility\":\"UNLISTED\"}").statusCode()).isEqualTo(200);
+    String token=JSON.readTree(admissionRequest(owner,"GET",rank,"/settings/share",null).body()).get("token").asText();
+    assertThat(com.moviemux.ranking.domain.model.RankingShareToken.valid(token)).isTrue();
+    assertThat(admissionRequest(visitor,"GET",rank,"/settings/share",null).statusCode()).isEqualTo(404);
+    assertThat(shared(null,"GET",PUBLIC_COLLECTIONS+"/"+rank,null).statusCode()).isEqualTo(404);
+    assertThat(shared(null,"GET",base,null).statusCode()).isEqualTo(404);
+    var entryPage=shared(null,"GET",base+"/entries",token);
+    assertThat(entryPage.statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(entryPage.body()).required("items").get(0).get("votes").asInt()).isZero();
+    assertThat(shared(visitor,"GET",auth+"/admission",token).statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(shared(visitor,"GET",auth+"/admission",token).body()).get("admission").asText()).isEqualTo("INVITATION");
+    assertThat(shared(visitor,"POST",auth+"/join",token).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("APPROVAL")).statusCode()).isEqualTo(200);
+    assertThat(admissionRequest(visitor,"GET",rank,"/admission",null).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(visitor,"POST",rank,"/waitlist",null).statusCode()).isEqualTo(404);
+    assertThat(shared(visitor,"POST",auth+"/waitlist",token).statusCode()).isEqualTo(202);
+    assertThat(admissionRequest(visitor,"GET",rank,"/admission",null).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(visitor,"POST",rank,"/settings/share/rotate","{\"confirm\":true}").statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(owner,"POST",rank,"/settings/share/rotate","{\"confirm\":false}").statusCode()).isEqualTo(400);
+    String rotated=JSON.readTree(admissionRequest(owner,"POST",rank,"/settings/share/rotate","{\"confirm\":true}").body()).get("token").asText();
+    assertThat(rotated).isNotEqualTo(token);
+    assertThat(shared(null,"GET",base,token).statusCode()).isEqualTo(404);
+    assertThat(shared(visitor,"GET",auth+"/admission",token).statusCode()).isEqualTo(404);
+    assertThat(shared(visitor,"POST",auth+"/waitlist",token).statusCode()).isEqualTo(404);
+    assertThat(JSON.readTree(shared(visitor,"GET",auth+"/admission",rotated).body()).get("state").asText()).isEqualTo("PENDING");
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/admission",confirmed("OPEN")).statusCode()).isEqualTo(200);
+    assertThat(admissionRequest(second,"POST",rank,"/join",null).statusCode()).isEqualTo(404);
+    assertThat(shared(visitor,"POST",auth+"/join",token).statusCode()).isEqualTo(404);
+    assertThat(shared(visitor,"POST",auth+"/join",rotated).statusCode()).isEqualTo(204);
+    assertThat(JSON.readTree(admissionRequest(visitor,"GET",rank,"/admission",null).body()).get("state").asText()).isEqualTo("MEMBER");
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/visibility","{\"visibility\":\"PUBLIC\"}").statusCode()).isEqualTo(200);
+    assertThat(shared(null,"GET",base,rotated).statusCode()).isEqualTo(404);
+    assertThat(shared(null,"GET",PUBLIC_COLLECTIONS+"/"+rank,null).statusCode()).isEqualTo(200);
+    assertThat(admissionRequest(owner,"PUT",rank,"/settings/visibility","{\"visibility\":\"UNLISTED\"}").statusCode()).isEqualTo(200);
+    assertThat(shared(null,"GET",base,rotated).statusCode()).isEqualTo(404);
+    assertThat(admissionRequest(owner,"GET",rank,"/settings/share",null).statusCode()).isEqualTo(200);
+  }
+
   private HttpResponse<String> admissionRequest(Account account,String method,UUID rank,String path,String body) throws Exception {
     var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+COLLECTIONS+"/"+rank+path))
         .timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+account.token());

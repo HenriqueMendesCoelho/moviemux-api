@@ -9,6 +9,9 @@ import java.util.UUID;
 public interface ReadPublicRankingProjection {
   Optional<PublicRankingSummary> summary(UUID rankingId);
 
+  Optional<PublicRankingSummary> sharedSummary(byte[] digest);
+  Optional<List<PublicRankingEntry>> sharedEntries(byte[] digest, UUID after, int maxRows);
+
   /**
    * Authorize live PUBLIC and select its nonremoved entries and revealed-only tallies in one
    * snapshot. Empty Optional hides an unavailable rank; a present empty list is a public page.

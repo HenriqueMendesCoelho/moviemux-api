@@ -8,5 +8,7 @@ public interface ReadPublicRankingUseCase {
   int DEFAULT_LIMIT = 20;
   int MAX_LIMIT = 50;
   PublicRankingSummary summary(UUID rankingId);
+  PublicRankingSummary sharedSummary(String token);
+  PublicRankingEntriesPage sharedEntries(String token, UUID after, int limit);
   PublicRankingEntriesPage entries(UUID rankingId, UUID after, int limit);
 }

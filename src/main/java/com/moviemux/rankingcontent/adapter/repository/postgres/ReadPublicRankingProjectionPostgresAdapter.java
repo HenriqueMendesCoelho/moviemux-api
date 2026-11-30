@@ -26,13 +26,29 @@ public class ReadPublicRankingProjectionPostgresAdapter implements ReadPublicRan
         .stream().findFirst();
   }
 
+  @Override public Optional<PublicRankingSummary> sharedSummary(byte[] digest) {
+    return jdbc.query("""
+        select r.id,r.name from ranking r join ranking_share_token s on s.ranking_id=r.id
+        where s.token_digest=:digest and r.visibility='UNLISTED' and r.archived_at is null
+        """,Map.of("digest",digest),(row,index)->new PublicRankingSummary(row.getObject("id",UUID.class),row.getString("name")))
+        .stream().findFirst();
+  }
+
   @Override public Optional<List<PublicRankingEntry>> entries(UUID rankingId,UUID after,int maxRows) {
+    return entriesPage(false,new MapSqlParameterSource().addValue("ranking",rankingId),after,maxRows);
+  }
+
+  @Override public Optional<List<PublicRankingEntry>> sharedEntries(byte[] digest,UUID after,int maxRows) {
+    return entriesPage(true,new MapSqlParameterSource().addValue("digest",digest),after,maxRows);
+  }
+
+  private Optional<List<PublicRankingEntry>> entriesPage(boolean shared,MapSqlParameterSource scope,UUID after,int maxRows) {
     if (maxRows<1 || maxRows>51) throw new IllegalArgumentException("Invalid public ranking page bound");
     // One snapshot authorizes live PUBLIC visibility, pages by opaque entry IDs, and counts only disclosed
     // ratings. Hidden/unknown states and viewer/account identity do not influence any public result.
     return jdbc.query("""
         with eligible as (
-          select id from ranking where id=:ranking and visibility='PUBLIC' and archived_at is null
+          %s
         ), page as (
           select e.ranking_id,e.entry_id,m.original_title,m.english_title,m.portuguese_title
           from eligible r join ranking_movie_entry e on e.ranking_id=r.id and e.removed_at is null
@@ -49,7 +65,10 @@ public class ReadPublicRankingProjectionPostgresAdapter implements ReadPublicRan
           where t.ranking_id=p.ranking_id and t.entry_id=p.entry_id and t.revealed is true
         ) a on p.entry_id is not null
         order by p.entry_id
-        """,new MapSqlParameterSource().addValue("ranking",rankingId).addValue("after",after).addValue("maxRows",maxRows),
+        """.formatted(shared
+          ? "select r.id from ranking r join ranking_share_token s on s.ranking_id=r.id where s.token_digest=:digest and r.visibility='UNLISTED' and r.archived_at is null"
+          : "select id from ranking where id=:ranking and visibility='PUBLIC' and archived_at is null"),
+        scope.addValue("after",after).addValue("maxRows",maxRows),
         rows->{
           if(!rows.next()) return Optional.empty();
           var page=new ArrayList<PublicRankingEntry>();

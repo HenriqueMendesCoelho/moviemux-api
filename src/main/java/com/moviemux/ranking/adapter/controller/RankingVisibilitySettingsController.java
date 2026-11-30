@@ -68,6 +68,7 @@ public class RankingVisibilitySettingsController {
       return switch (body.get("visibility").textValue()) {
         case "PUBLIC" -> RankingVisibility.PUBLIC;
         case "PRIVATE" -> RankingVisibility.PRIVATE;
+        case "UNLISTED" -> RankingVisibility.UNLISTED;
         default -> throw new InvalidVisibilitySettingsException();
       };
     } catch (IOException invalid) {
