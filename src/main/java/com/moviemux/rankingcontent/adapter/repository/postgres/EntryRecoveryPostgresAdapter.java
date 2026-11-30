@@ -1,5 +1,6 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.rankingcontent.domain.exception.*;
 import com.moviemux.rankingcontent.domain.model.EntryRecoveryState;
 import com.moviemux.rankingcontent.domain.model.RestoredEntry;
@@ -20,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation=Propagation.MANDATORY)
 public class EntryRecoveryPostgresAdapter implements EntryRecovery, RestoreCurrentEntry {
   private final NamedParameterJdbcTemplate jdbc;
-  public EntryRecoveryPostgresAdapter(NamedParameterJdbcTemplate jdbc) { this.jdbc=jdbc; }
+  private final CollectionRealtimeInvalidations realtime;
+  public EntryRecoveryPostgresAdapter(NamedParameterJdbcTemplate jdbc,CollectionRealtimeInvalidations realtime) { this.jdbc=jdbc;this.realtime=realtime; }
   private static final String STATE = "e.entry_id,e.lifecycle_version,e.removed_at,e.removal_token,e.removed_at + interval '24 hours' as expires_at";
   private static EntryRecoveryState state(ResultSet row) throws SQLException {
     return new EntryRecoveryState(row.getObject("entry_id",UUID.class),row.getLong("lifecycle_version"),
@@ -72,6 +74,7 @@ public class EntryRecoveryPostgresAdapter implements EntryRecovery, RestoreCurre
     if(current.version()!=expectedVersion || current.removedAt()!=null)throw new StaleEntryRecoveryException();
     p.put("token",UUID.randomUUID());
     var rows=jdbc.query("update ranking_movie_entry e set removed_at=clock_timestamp(),removal_token=:token,lifecycle_version=lifecycle_version+1 where ranking_id=:ranking and entry_id=:entry returning "+STATE,p,(row,n)->state(row));
+    realtime.visible(rankingId);
     return rows.get(0);
   }
   @Override public EntryRecoveryState restore(UUID rankingId,UUID entryId,UUID actorUserId,UUID removalToken) {
@@ -89,6 +92,7 @@ public class EntryRecoveryPostgresAdapter implements EntryRecovery, RestoreCurre
   private EntryRecoveryState clearRemoval(Map<String,Object> p) {
     var rows=jdbc.query("update ranking_movie_entry e set removed_at=null,removal_token=null,lifecycle_version=lifecycle_version+1 where ranking_id=:ranking and entry_id=:entry and clock_timestamp()<removed_at+interval '24 hours' returning "+STATE,p,(row,n)->state(row));
     if(rows.isEmpty())throw new ExpiredEntryRecoveryException();
+    realtime.visible((UUID)p.get("ranking"));
     return rows.get(0);
   }
 }

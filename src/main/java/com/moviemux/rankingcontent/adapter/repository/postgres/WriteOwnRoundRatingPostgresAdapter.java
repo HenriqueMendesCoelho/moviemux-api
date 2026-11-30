@@ -1,5 +1,6 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
 import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.rankingcontent.domain.exception.*;
@@ -22,11 +23,14 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
   private final NamedParameterJdbcTemplate jdbc;
   private final RankingAuthorIdentities authors;
   private final ProgressionEarning xp;
+  private final CollectionRealtimeInvalidations realtime;
 
-  public WriteOwnRoundRatingPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors, ProgressionEarning xp) {
-    this.jdbc = Objects.requireNonNull(jdbc);
-    this.authors = Objects.requireNonNull(authors);
-    this.xp = Objects.requireNonNull(xp);
+  public WriteOwnRoundRatingPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors,
+      ProgressionEarning xp, CollectionRealtimeInvalidations realtime) {
+    this.jdbc=Objects.requireNonNull(jdbc);
+    this.authors=Objects.requireNonNull(authors);
+    this.xp=Objects.requireNonNull(xp);
+    this.realtime=Objects.requireNonNull(realtime);
   }
 
   @Override
@@ -53,6 +57,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           created_at=excluded.created_at,updated_at=excluded.updated_at,removed_at=excluded.removed_at
         returning removed_at+interval '24 hours' expiry
         """, params, (row,n)->row.getObject("expiry",OffsetDateTime.class));
+    if (!expiry.isEmpty() && Boolean.TRUE.equals(params.get("revealed")))realtime.visible(rankingId);
     if (expiry.isEmpty()) {
       // A retry after a successful response was lost returns the same deadline, never extends it.
       expiry = jdbc.query("""
@@ -76,6 +81,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
         on conflict do nothing returning score
         """,params,(row,n)->new OwnRatingRecovery.Restoration(roundId,row.getObject("score",Integer.class)));
     if (restored.isEmpty()) throw new RankingEntriesDeniedException();
+    if(Boolean.TRUE.equals(params.get("revealed")))realtime.visible(rankingId);
     return restored.getFirst();
   }
 
@@ -84,7 +90,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     params.put("ranking",Objects.requireNonNull(rankingId));
     params.put("round",Objects.requireNonNull(roundId));
     params.put("actor",Objects.requireNonNull(actorUserId));
-    lockAuthorizedRound(params,actorUserId);
+    params.put("revealed",lockAuthorizedRound(params,actorUserId));
     var authors=jdbc.query("""
         select author_id from ranking_author_identity where ranking_id=:ranking and account_id=:actor
         """,params,(row,n)->row.getObject("author_id",UUID.class));
@@ -93,7 +99,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     return params;
   }
 
-  private void lockAuthorizedRound(HashMap<String,Object> params,UUID actorUserId){
+  private boolean lockAuthorizedRound(HashMap<String,Object> params,UUID actorUserId){
     // Same lock order as membership/grant changes: authorization is re-read after waiting.
     var ranks = jdbc.query("select owner_user_id, archived_at from ranking where id=:ranking for update", params,
         (row, n) -> new LockedRanking(row.getObject("owner_user_id", UUID.class), row.getObject("archived_at") != null));
@@ -111,11 +117,12 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
         """, params, Boolean.class))) throw new RankingEntriesDeniedException();
     if (rank.archived()) throw new ArchivedOwnRoundRatingException();
     var rounds = jdbc.query("""
-        select r.round_id from ranking_movie_round r
+        select r.revealed from ranking_movie_round r
         join ranking_movie_entry e on e.ranking_id=r.ranking_id and e.entry_id=r.entry_id
         where r.ranking_id=:ranking and r.round_id=:round and e.removed_at is null for update of e,r
-        """, params, (row, n) -> row.getObject("round_id", UUID.class));
+        """, params, (row, n) -> row.getObject("revealed", Boolean.class));
     if (rounds.isEmpty()) throw new RankingEntriesDeniedException();
+    return Boolean.TRUE.equals(rounds.getFirst());
   }
 
   private record LockedRanking(UUID owner, boolean archived) {}
@@ -127,7 +134,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     params.put("round", Objects.requireNonNull(roundId));
     params.put("actor", Objects.requireNonNull(actorUserId));
     params.put("score", score);
-    lockAuthorizedRound(params, actorUserId);
+    boolean revealed=lockAuthorizedRound(params, actorUserId);
     // Editing a missing rating must not allocate a new contextual identity.
     UUID authorId;
     if (creating) {
@@ -155,15 +162,21 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           where r.ranking_id=:ranking and r.round_id=:round
           """,params,UUID.class);
       xp.movieRated(actorUserId,movieId);
+      if(revealed)realtime.visible(rankingId);
     } else {
       // Same-value retries do not alter updated_at. Historical null/outliers are only changed
       // when this author explicitly edits this exact rating, never normalized in bulk.
+      boolean changed = revealed && realtime.enabled() && Boolean.TRUE.equals(jdbc.queryForObject("""
+          select exists(select 1 from ranking_movie_rating where ranking_id=:ranking and round_id=:round
+            and author_id=:author and score is distinct from :score)
+          """,params,Boolean.class));
       int updated = jdbc.update("""
           update ranking_movie_rating set
           updated_at=case when score is distinct from :score then clock_timestamp() else updated_at end,
           score=:score where ranking_id=:ranking and round_id=:round and author_id=:author
           """, params);
       if (updated != 1) throw new RankingEntriesDeniedException();
+      if(changed)realtime.visible(rankingId);
     }
     return new OwnRoundRating(roundId, score);
   }

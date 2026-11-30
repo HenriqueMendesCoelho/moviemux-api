@@ -1,5 +1,6 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
 import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.rankingcontent.domain.exception.ArchivedCatalogEntryException;
@@ -21,8 +22,11 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
   private final NamedParameterJdbcTemplate jdbc;
   private final RankingAuthorIdentities authors;
   private final ProgressionEarning xp;
-  public AddExistingCatalogEntryPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors, ProgressionEarning xp) {
-    this.jdbc=Objects.requireNonNull(jdbc);this.authors=Objects.requireNonNull(authors);this.xp=Objects.requireNonNull(xp);
+  private final CollectionRealtimeInvalidations realtime;
+  public AddExistingCatalogEntryPostgresAdapter(NamedParameterJdbcTemplate jdbc, RankingAuthorIdentities authors,
+      ProgressionEarning xp, CollectionRealtimeInvalidations realtime) {
+    this.jdbc=Objects.requireNonNull(jdbc);this.authors=Objects.requireNonNull(authors);
+    this.xp=Objects.requireNonNull(xp);this.realtime=Objects.requireNonNull(realtime);
   }
   private record LockedRanking(UUID owner,boolean archived) {}
   private record ExistingEntry(UUID id, boolean removed) {}
@@ -70,6 +74,7 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
               and clock_timestamp() < removed_at + interval '24 hours'
             """,params);
         if(restored!=1)throw new ExpiredEntryRecoveryException();
+        realtime.visible(rankingId);
       }
       return new AddedCatalogEntry(entry.id(),false);
     }
@@ -89,6 +94,7 @@ public class AddExistingCatalogEntryPostgresAdapter implements AddExistingCatalo
         """,new MapSqlParameterSource().addValue("ranking",rankingId).addValue("entry",entry)
         .addValue("movie",movieId).addValue("author",author.authorId()).addValue("round",round).addValue("description",entryDescription));
     xp.movieIncluded(actorUserId,movieId);
+    realtime.visible(rankingId);
     return new AddedCatalogEntry(entry,true);
   }
 }

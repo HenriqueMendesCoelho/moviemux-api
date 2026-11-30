@@ -1010,3 +1010,6 @@ receipts roll back together on any failure; exact replay returns the
 ordered `{items:[{index,round_id,score}]}` receipts with 201 while valid.
 Never auto-create entries, modify source, overwrite a destination or
 mint XP. Refresh the comparison/own ratings after uncertainty or conflict.
+### Collection realtime invalidations
+
+Set `COLLECTION_REALTIME_ENABLED=true` only after installing the compatible scoped Socket.IO service. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` supply the trusted publisher. Disabled by default; REST reads/polling remain authoritative. Only actual committed visible changes publish a bounded best-effort collection ID hint; hidden score operations never publish. No new database migration is required.

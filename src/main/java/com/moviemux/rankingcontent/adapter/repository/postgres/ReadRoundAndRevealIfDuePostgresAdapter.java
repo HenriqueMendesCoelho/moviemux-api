@@ -1,5 +1,6 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.rankingcontent.domain.model.RoundRevealView;
 import com.moviemux.rankingcontent.domain.port.ReadRoundAndRevealIfDue;
 import java.util.Map;
@@ -13,8 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ReadRoundAndRevealIfDuePostgresAdapter implements ReadRoundAndRevealIfDue {
   private final NamedParameterJdbcTemplate jdbc;
+  private final CollectionRealtimeInvalidations realtime;
 
-  public ReadRoundAndRevealIfDuePostgresAdapter(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
+  public ReadRoundAndRevealIfDuePostgresAdapter(NamedParameterJdbcTemplate jdbc, CollectionRealtimeInvalidations realtime) { this.jdbc = jdbc; this.realtime=realtime; }
 
   @Override @Transactional(propagation = Propagation.MANDATORY)
   public Optional<RoundRevealView> read(UUID rank, UUID entry, UUID round, UUID actor) {
@@ -56,6 +58,7 @@ public class ReadRoundAndRevealIfDuePostgresAdapter implements ReadRoundAndRevea
         where ranking_id=:rank and entry_id=:entry and round_id=:round and revealed=false
           and clock_timestamp() >= created_at + interval '1800 seconds'
         """, scope);
+    if(changed==1)realtime.visible(rank);
     return changed == 1
         ? Optional.of(new RoundRevealView(current.get().roundId(), current.get().roundNumber(), true))
         : current;

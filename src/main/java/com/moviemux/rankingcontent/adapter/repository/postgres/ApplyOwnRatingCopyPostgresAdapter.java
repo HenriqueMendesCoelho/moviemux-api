@@ -1,5 +1,6 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
 import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.rankingcontent.domain.exception.*;
@@ -26,13 +27,15 @@ public class ApplyOwnRatingCopyPostgresAdapter implements ApplyOwnRatingCopy {
   private final ReadOwnRatingCopyPreview preview;
   private final RankingAuthorIdentities authors;
   private final ProgressionEarning xp;
+  private final CollectionRealtimeInvalidations realtime;
 
   public ApplyOwnRatingCopyPostgresAdapter(NamedParameterJdbcTemplate jdbc, ReadOwnRatingCopyPreview preview,
-      RankingAuthorIdentities authors, ProgressionEarning xp) {
+      RankingAuthorIdentities authors, ProgressionEarning xp, CollectionRealtimeInvalidations realtime) {
     this.jdbc=jdbc;
     this.preview=preview;
     this.authors=authors;
     this.xp=xp;
+    this.realtime=realtime;
   }
 
   @Override public void requireTarget(UUID actorId,RatingCopyContext target) {
@@ -104,6 +107,7 @@ public class ApplyOwnRatingCopyPostgresAdapter implements ApplyOwnRatingCopy {
         select movie_id from ranking_movie_entry where ranking_id=:ranking and entry_id=:entry
         """,Map.of("ranking",to.rankingId(),"entry",to.entryId()),UUID.class);
     xp.copiedMovieRating(actorId,movieId);
+    realtime.revealedRating(to.rankingId(),to.roundId());
     return new OwnRoundRating(to.roundId(),command.source().score());
   }
 

@@ -1,5 +1,6 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.ranking.domain.repository.RankingAuthorIdentities;
 import com.moviemux.rankingcontent.domain.exception.RankingEntriesDeniedException;
 import com.moviemux.rankingcontent.domain.exception.RepeatRoundsDisabledException;
@@ -23,10 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class RepeatedRoundOperationsPostgresAdapter implements RepeatedRoundOperations {
   private final NamedParameterJdbcTemplate jdbc;
   private final RankingAuthorIdentities authors;
+  private final CollectionRealtimeInvalidations realtime;
 
-  public RepeatedRoundOperationsPostgresAdapter(NamedParameterJdbcTemplate jdbc,RankingAuthorIdentities authors) {
+  public RepeatedRoundOperationsPostgresAdapter(NamedParameterJdbcTemplate jdbc,RankingAuthorIdentities authors,CollectionRealtimeInvalidations realtime) {
     this.jdbc=jdbc;
     this.authors=authors;
+    this.realtime=realtime;
   }
 
   @Override public boolean settings(UUID rankingId,UUID actorId) {
@@ -41,8 +44,8 @@ public class RepeatedRoundOperationsPostgresAdapter implements RepeatedRoundOper
 
   @Override public boolean setSettings(UUID rankingId,UUID actorId,boolean enabled) {
     boolean current=lockEligibleOwner(rankingId,actorId);
-    if (current!=enabled) jdbc.update("update ranking set repeat_rounds_enabled=:enabled where id=:rank",
-        Map.of("rank",rankingId,"enabled",enabled));
+    if (current!=enabled && jdbc.update("update ranking set repeat_rounds_enabled=:enabled where id=:rank",
+        Map.of("rank",rankingId,"enabled",enabled))==1)realtime.visible(rankingId);
     return enabled;
   }
 
@@ -87,6 +90,7 @@ public class RepeatedRoundOperationsPostgresAdapter implements RepeatedRoundOper
         """,new MapSqlParameterSource().addValue("rank",rankingId).addValue("entry",entryId).addValue("round",round)
         .addValue("number",next).addValue("description",canonicalDescription).addValue("command",commandId)
         .addValue("author",author.authorId()).addValue("fingerprint",fingerprint));
+    realtime.visible(rankingId);
     return new RepeatedRoundReceipt(round,next,true);
   }
 

@@ -1,4 +1,5 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
+import com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations;
 import com.moviemux.rankingcontent.domain.exception.ArchivedCatalogEntryException;
 import com.moviemux.rankingcontent.domain.exception.RankingEntriesDeniedException;
 import com.moviemux.rankingcontent.domain.exception.RoundRevealUnavailableException;
@@ -13,7 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ManuallyRevealRoundPostgresAdapter implements ManuallyRevealRound {
   private final NamedParameterJdbcTemplate jdbc;
-  public ManuallyRevealRoundPostgresAdapter(NamedParameterJdbcTemplate jdbc){this.jdbc=jdbc;}
+  private final CollectionRealtimeInvalidations realtime;
+  public ManuallyRevealRoundPostgresAdapter(NamedParameterJdbcTemplate jdbc,CollectionRealtimeInvalidations realtime){this.jdbc=jdbc;this.realtime=realtime;}
   // r, e and a are authoritative scoped ranking, entry and author aliases.
   static final String ENTITLEMENT = """
     (r.owner_user_id=:actor
@@ -59,6 +61,7 @@ public class ManuallyRevealRoundPostgresAdapter implements ManuallyRevealRound {
         update ranking_movie_round set revealed=true
         where ranking_id=:rank and entry_id=:entry and round_id=:round and revealed=false
         """,p)!=1)throw new RankingEntriesDeniedException();
+    realtime.visible(rank);
     return new RoundRevealView(current.roundId(),current.roundNumber(),true);
   }
 }
