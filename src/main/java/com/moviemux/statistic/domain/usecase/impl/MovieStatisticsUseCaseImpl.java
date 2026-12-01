@@ -9,7 +9,6 @@ import java.text.DateFormatSymbols;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,19 +42,16 @@ public class MovieStatisticsUseCaseImpl implements MovieStatisticsUseCase {
   }
 
   private Map<String, Long> moviesSixMonthsAgo(List<Film> movies) {
-    LocalDateTime today = LocalDateTime.now(clock);
-    LocalDateTime sixMonthsAgo = today.minusMonths(NUMBER_OF_MONTHS).withDayOfMonth(1);
-
+    YearMonth current = YearMonth.now(clock);
+    YearMonth oldest = current.minusMonths(NUMBER_OF_MONTHS);
     Map<YearMonth, Long> groupedMovies =
         movies.stream()
-            .filter(obj -> obj.createdAt().toLocalDateTime().isAfter(sixMonthsAgo))
-            .collect(
-                Collectors.groupingBy(
-                    obj -> YearMonth.from(obj.createdAt()), Collectors.counting()));
+            .map(movie -> YearMonth.from(movie.createdAt().atZoneSameInstant(clock.getZone())))
+            .filter(month -> !month.isBefore(oldest) && !month.isAfter(current))
+            .collect(Collectors.groupingBy(month -> month, Collectors.counting()));
 
     for (int i = 0; i <= NUMBER_OF_MONTHS; i++) {
-      YearMonth monthToCheck = YearMonth.from(today.minusMonths(i).withDayOfMonth(1));
-      groupedMovies.putIfAbsent(monthToCheck, 0L);
+      groupedMovies.putIfAbsent(current.minusMonths(i), 0L);
     }
 
     Map<String, Long> result =
