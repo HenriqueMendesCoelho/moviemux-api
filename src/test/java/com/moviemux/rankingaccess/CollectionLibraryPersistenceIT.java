@@ -156,8 +156,9 @@ class CollectionLibraryPersistenceIT {
       assertThat(reviews.read(peerActor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items().getFirst().avatarUrl()).isNull();
       assertThat(tx.execute(st->service.detail(peerActor,ranking,entryA)).addedByAvatarUrl()).isNull();
       assertThat(friends.candidates(outsider,null,10).items()).isEmpty();
-      assertThat(friends.list(owner,com.moviemux.friendship.domain.FriendshipView.View.BLOCKED,null,10).items()
-          .stream().allMatch(friend->friend.identity().avatarUrl()==null)).isTrue();
+      UUID blocker=owner.toString().compareTo(outsider.toString())<0?owner:outsider;
+      assertThat(friends.list(blocker,com.moviemux.friendship.domain.FriendshipView.View.BLOCKED,null,10).items())
+          .singleElement().satisfies(friend->assertThat(friend.identity().avatarUrl()).isNull());
       jdbc.update("delete from friendship_pair where low_id=least(?::uuid,?::uuid) and high_id=greatest(?::uuid,?::uuid)",owner,outsider,owner,outsider);
       jdbc.update("update user_statistics set consecutive_failed_login_attempts=10 where user_id=?",owner);
       assertThat(reviews.read(peerActor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items().getFirst().avatarUrl()).isNull();
@@ -212,6 +213,23 @@ class CollectionLibraryPersistenceIT {
       new com.moviemux.rankingcontent.application.spring.OwnRatingRecoveryCleanupJob(jdbc).cleanup();
       assertThat(jdbc.queryForObject("select count(*) from ranking_movie_rating_recovery where ranking_id=? and round_id=?",Long.class,ranking,hidden)).isZero();
       jdbc.update("insert into user_roles(user_id,roles) values (?,1)",owner);
+      UUID peerPhoto=UUID.randomUUID();
+      jdbc.update("insert into profile_avatar_object(version,owner_id,staged_at,active,next_attempt_at) values (?,?,now(),true,now())",peerPhoto,outsider);
+      jdbc.update("insert into user_profile_avatar(account_id,version,updated_at) values (?,?,now())",outsider,peerPhoto);
+      var avatarProjection=new com.moviemux.user.adapter.repository.postgres.UserAvatarProjection(new NamedParameterJdbcTemplate(ds),()->true);
+      var adminPrincipal=org.springframework.security.core.userdetails.User.withUsername(owner+"@example.invalid").password("synthetic").roles("ADM").build();
+      var authentication=org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(adminPrincipal,"synthetic",adminPrincipal.getAuthorities());
+      try{
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
+        assertThat(avatarProjection.read(List.of(owner,outsider),false)).containsExactlyEntriesOf(java.util.Map.of(owner,"/avatars/"+photo));
+        assertThat(avatarProjection.read(List.of(owner,outsider),true)).containsExactlyInAnyOrderEntriesOf(java.util.Map.of(owner,"/avatars/"+photo,outsider,"/avatars/"+peerPhoto));
+        jdbc.update("delete from user_roles where user_id=? and roles=1",owner);
+        assertThat(avatarProjection.read(List.of(owner,outsider),true)).containsExactlyEntriesOf(java.util.Map.of(owner,"/avatars/"+photo));
+        jdbc.update("insert into user_roles(user_id,roles) values (?,1)",owner);
+      }finally{
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+      }
+      assertThat(avatarProjection.read(List.of(owner,outsider),true)).isEmpty();
       var metadata=new com.moviemux.movie.domain.usecase.impl.ManageCanonicalMovieMetadataImpl(
           new com.moviemux.movie.adapter.repository.postgres.CanonicalMovieMetadataPostgresAdapter(new NamedParameterJdbcTemplate(ds)));
       var globalAdmin=new com.moviemux.movie.domain.model.ManualCanonicalMovie.Admin(owner,true);
