@@ -18,7 +18,8 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/movies/collections/{collection}/watchlists/{watchlist}/intersection")
+@RequestMapping({"/movies/collections/{collection}/watchlists/{watchlist}/intersection",
+    "/rankings/{collection}/watchlists/{watchlist}/intersection"})
 public class WishlistIntersectionController {
   private static final int MAX_BODY=4096;
   private static final Pattern UUID_PATTERN=Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");

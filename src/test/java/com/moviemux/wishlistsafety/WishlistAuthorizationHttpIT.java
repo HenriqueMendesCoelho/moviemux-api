@@ -364,7 +364,10 @@ class WishlistAuthorizationHttpIT {
     }
     String base="/movies/collections/"+collection+"/watchlists/"+watch+"/intersection";
     String peerBase="/movies/collections/"+collection+"/watchlists/"+peerWatch+"/intersection";
+    String legacyAlias="/rankings/"+collection+"/watchlists/"+watch+"/intersection";
     var first=get(base+"?limit=1",actors.ownerToken(),200);
+    assertThat(get(legacyAlias+"?limit=1",actors.ownerToken(),200)).isEqualTo(first);
+    get(legacyAlias,actors.outsiderToken(),404);
     assertThat(first.toString()).isEqualTo("{\"items\":[{\"tmdb_id\":900001}],\"next_cursor\":900001}");
     var second=get(base+"?limit=1&after=900001",actors.ownerToken(),200);
     assertThat(second.toString()).isEqualTo("{\"items\":[{\"tmdb_id\":900002}],\"next_cursor\":null}");
@@ -395,7 +398,10 @@ class WishlistAuthorizationHttpIT {
         .timeout(Duration.ofSeconds(20)).header("Authorization","Bearer "+actors.ownerToken()).header("Content-Type","application/json")
         .POST(HttpRequest.BodyPublishers.ofString(selected)).build();
     var a=http.sendAsync(concurrent,HttpResponse.BodyHandlers.ofString());
-    var b=http.sendAsync(concurrent,HttpResponse.BodyHandlers.ofString());
+    HttpRequest aliasRequest=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+legacyAlias+"/remove"))
+        .timeout(Duration.ofSeconds(20)).header("Authorization","Bearer "+actors.ownerToken()).header("Content-Type","application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(selected)).build();
+    var b=http.sendAsync(aliasRequest,HttpResponse.BodyHandlers.ofString());
     var responses=List.of(a.get(25,java.util.concurrent.TimeUnit.SECONDS),b.get(25,java.util.concurrent.TimeUnit.SECONDS));
     assertThat(responses).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200,409);
     var winning=responses.stream().filter(response->response.statusCode()==200).findFirst().orElseThrow();
