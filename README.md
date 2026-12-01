@@ -1062,3 +1062,19 @@ metadata are used. HTTP persistence and polling/reconnect are authoritative;
 recommendations realtime is not enabled in this MVP.
 V35 grants SELECT/INSERT/UPDATE on the new table only to moviemux_runtime;
 existing operator and preprovisioned runtime role remain required.
+
+### Mutual private friendships (V36)
+New recommendation sends and replies require an active accepted friendship, not
+collection membership alone. Shared active READ peers can request friendship
+through opaque membership handles; accepted relationships remain independent of
+later collection access. Request/accept/decline/remove/block/unblock are
+participant-only; no public directory, email search or account IDs. Pending
+requests expire in 30 days; 10 new requests per UTC day and 20 outstanding
+outgoing requests, 7-day cooldown after decline/removal/expiry/unblock.
+Either participant can block future interaction; only the blocker can revoke its
+own flag, without restoring friendship. Private recommendation histories and
+read acknowledgements remain accessible after removal/block. No automatic
+friendship backfill, no XP. New recipient handles are opaque friendship IDs.
+TV_ENABLED controls only TV peer discovery and new TV media, not previously
+accepted friendships. V36 grants SELECT INSERT UPDATE on friendship_pair and
+SELECT INSERT on friendship_request_event to moviemux_runtime; no DDL/DELETE.

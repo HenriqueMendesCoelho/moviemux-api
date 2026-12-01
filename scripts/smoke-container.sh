@@ -102,15 +102,15 @@ test "$archive_history" = 1
 author_history="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc \
   "select count(*) from public.flyway_schema_history where version='4' and type='SQL' and success")"
 test "$author_history" = 1
-for version in 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35; do
+for version in 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36; do
   current_history="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc \
     "select count(*) from public.flyway_schema_history where version='$version' and type='SQL' and success")"
   test "$current_history" = 1
 done
 tables="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc \
   "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")"
-test "$tables" = 52
-printf '%s\n' 'PASS: V1 through V35 applied exactly once; 51 application tables plus Flyway history'
+test "$tables" = 54
+printf '%s\n' 'PASS: V1 through V36 applied exactly once; 53 application tables plus Flyway history'
 
 # Verify the packaged operator entrypoint without connecting to any database.
 docker run --rm --network none --entrypoint java "$image" \

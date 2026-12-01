@@ -31,7 +31,7 @@ class MovieMuxApplicationIT {
 
     @Test
     void migrationCompletesBeforeJpaValidationAndApplicationBecomesUsable() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("35");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("36");
         assertThat(entityManagerFactory.isOpen()).isTrue();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='1' and success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='2' and success", Integer.class)).isEqualTo(1);
@@ -55,7 +55,7 @@ class MovieMuxApplicationIT {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='20' and success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='21' and success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='22' and success", Integer.class)).isEqualTo(1);
-        for(int version=23;version<=35;version++)
+        for(int version=23;version<=36;version++)
             assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version=? and success",
                 Integer.class,Integer.toString(version))).as("migration version %s",version).isEqualTo(1);
 

@@ -118,11 +118,15 @@ class TvUnavailableHttpIT {
     String rank=film.get("ranking_id").asText();
     expect(filmPeer,"POST",MOVIES+"/"+rank+"/join",null,204);
     assertThat(expect(owner,"GET",MOVIES,null,200).toString()).contains(rank);
-    var peers=expect(owner,"GET","/recommendations/recipients",null,200).get("items");
+    assertThat(expect(owner,"GET","/recommendations/recipients",null,200).get("items").size()).isZero();
+    var peers=expect(owner,"GET","/friendships/candidates",null,200).get("items");
     assertThat(peers.size()).isEqualTo(1);
     String filmHandle=peers.get(0).get("recipient_id").asText();
     assertThat(filmHandle).isNotEqualTo(tvHandle.toString());
-    var movieBody=JSON.createObjectNode().put("recipient_id",filmHandle).put("media_type","MOVIE").put("tmdb_id",456)
+    var requested=expect(owner,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",filmHandle).toString(),201);
+    String friendship=requested.get("friendship_id").asText();
+    expect(filmPeer,"POST","/friendships/"+friendship+"/accept",null,204);
+    var movieBody=JSON.createObjectNode().put("recipient_id",friendship).put("media_type","MOVIE").put("tmdb_id",456)
       .put("title","Synthetic movie").putNull("poster_path").putNull("message");
     assertThat(expect(owner,"POST","/recommendations",movieBody.deepCopy().put("media_type","TV").toString(),503).get("code").asText())
       .isEqualTo("recommendation.tv_disabled");

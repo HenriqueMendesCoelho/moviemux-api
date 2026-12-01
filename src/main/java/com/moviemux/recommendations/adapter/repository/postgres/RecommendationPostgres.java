@@ -1,6 +1,9 @@
 package com.moviemux.recommendations.adapter.repository.postgres;
 
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.friendship.adapter.repository.postgres.FriendshipPostgres;
+import com.moviemux.friendship.domain.FriendshipFailure;
+import com.moviemux.friendship.domain.FriendshipView.View;
 import com.moviemux.recommendations.domain.exception.RecommendationFailure;
 import static com.moviemux.recommendations.domain.exception.RecommendationFailure.Reason.*;
 import com.moviemux.recommendations.domain.model.RecommendationView.*;
@@ -18,28 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecommendationPostgres {
  private final NamedParameterJdbcTemplate jdbc;
  private final boolean tvEnabled;
- public RecommendationPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled){
-   this.jdbc=jdbc;this.tvEnabled=tvEnabled;
+ private final FriendshipPostgres friendships;
+ public RecommendationPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled, FriendshipPostgres friendships){
+   this.jdbc=jdbc;this.tvEnabled=tvEnabled;this.friendships=friendships;
  }
- // Only existing active READ relationships. No ranking names, entries or votes ever queried.
- private static final String ELIGIBLE="""
- with eligible as (
-   select peer.user_id,peer.membership_id,r.id scope_id,false tv
-   from ranking r join ranking_membership me on me.ranking_id=r.id and me.user_id=:actor and me.active
-   join ranking_membership peer on peer.ranking_id=r.id and peer.active and peer.user_id<>:actor
-   join user_statistics stats on stats.user_id=peer.user_id and stats.consecutive_failed_login_attempts<10
-   where r.archived_at is null
-   and (r.owner_user_id=:actor or exists(select 1 from ranking_membership_grant g where g.ranking_id=r.id and g.user_id=:actor and g.capability='READ'))
-   and (r.owner_user_id=peer.user_id or exists(select 1 from ranking_membership_grant g where g.ranking_id=r.id and g.user_id=peer.user_id and g.capability='READ'))
-   union all
-   select peer.user_id,peer.membership_id,r.id,true
-   from tv_collection r join tv_collection_membership me on me.collection_id=r.id and me.user_id=:actor and me.active
-   join tv_collection_membership peer on peer.collection_id=r.id and peer.active and peer.user_id<>:actor
-   join user_statistics stats on stats.user_id=peer.user_id and stats.consecutive_failed_login_attempts<10
-   where :tvEnabled and (r.owner_user_id=:actor or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=:actor and g.capability='READ'))
-   and (r.owner_user_id=peer.user_id or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=peer.user_id and g.capability='READ'))
- )
- """;
  private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy ";
  private static final String BADGE_JOINS="""
  left join progression_account xp on xp.account_id=u.id
@@ -56,38 +41,18 @@ public class RecommendationPostgres {
    if(jdbc.queryForList("select user_id from user_statistics where user_id=:actor and consecutive_failed_login_attempts<10"+
        (lock?" for update":""),Map.of("actor",actor),UUID.class).isEmpty())throw new RecommendationFailure(NOT_FOUND);
  }
- private record Scope(UUID user,UUID membership,UUID collection,boolean tv){}
- private List<Scope> scopes(UUID actor,UUID selector,boolean byHandle){
-   return jdbc.query(ELIGIBLE+" select * from eligible where "+(byHandle?"membership_id":"user_id")+"=:selector order by membership_id,tv limit 2",
-       Map.of("actor",actor,"selector",selector,"tvEnabled",tvEnabled),(r,n)->new Scope(r.getObject("user_id",UUID.class),
-       r.getObject("membership_id",UUID.class),r.getObject("scope_id",UUID.class),r.getBoolean("tv")));
- }
- private Scope lockScope(UUID actor,UUID selector,boolean byHandle,boolean send){
-   var candidates=scopes(actor,selector,byHandle);
-   if(candidates.isEmpty() || byHandle&&candidates.size()!=1)throw new RecommendationFailure(NOT_FOUND);
-   var scope=candidates.getFirst();
-   // Existing film/TV grant and participation mutations lock the collection before account state.
-   if(jdbc.queryForList("select id from "+(scope.tv()?"tv_collection":"ranking")+" where id=:scope for share",
-      Map.of("scope",scope.collection()),UUID.class).isEmpty())throw new RecommendationFailure(NOT_FOUND);
-   enabled(actor,send);
-   if(scopes(actor,scope.membership(),true).stream().noneMatch(scope::equals))
-       throw new RecommendationFailure(NOT_FOUND);
-   return scope;
+ // A single current accepted friendship authorizes the new interaction, independent of collection membership.
+ private UUID accepted(UUID actor,UUID selector,boolean byId,boolean send){
+   try{return friendships.acceptedTarget(actor,selector,byId,send);}
+   catch(FriendshipFailure denied){throw new RecommendationFailure(NOT_FOUND);}
  }
  @Transactional(readOnly=true)
  public Page<Recipient> recipients(UUID actor,UUID after,int limit){
-   enabled(actor,false);
-   var p=new MapSqlParameterSource().addValue("actor",actor).addValue("after",after).addValue("size",limit+1).addValue("tvEnabled",tvEnabled);
-   var values=jdbc.query(ELIGIBLE+"""
-     , dedup as (select distinct on(user_id) user_id,membership_id,tv from eligible order by user_id,membership_id,tv)
-     select d.membership_id,
-     """+IDENTITY+"""
-     from dedup d join "user" u on u.id=d.user_id
-     """+BADGE_JOINS+"""
-     where (cast(:after as uuid) is null or d.membership_id>cast(:after as uuid))
-     order by d.membership_id limit :size
-     """,p,(rs,n)->new Recipient(rs.getObject("membership_id",UUID.class),identity(rs)));
-   return new Page<>(values.subList(0,Math.min(limit,values.size())),values.size()>limit?values.get(limit-1).recipientId():null);
+   try{
+     var page=friendships.list(actor,View.FRIENDS,after,limit);
+     return new Page<>(page.items().stream().map(x->new Recipient(x.friendshipId(),
+         new Identity(x.identity().displayName(),x.identity().progressionBadge()))).toList(),page.nextCursor());
+   }catch(FriendshipFailure denied){throw new RecommendationFailure(NOT_FOUND);}
  }
  @Transactional(readOnly=true)
  public Page<Item> list(UUID actor,Direction direction,UUID after,int limit){
@@ -110,7 +75,7 @@ public class RecommendationPostgres {
  }
  public Item send(UUID actor,UUID recipient,Card card){
    if(!tvEnabled && card.mediaType()==MediaType.TV)throw new RecommendationFailure(TV_DISABLED);
-   var target=lockScope(actor,recipient,true,true).user();
+   var target=accepted(actor,recipient,true,true);
    var args=Map.of("actor",actor,"target",target);
    var counts=jdbc.queryForMap("""
      select count(*) total,count(*) filter(where recipient_id=:target) per_recipient
@@ -149,7 +114,7 @@ public class RecommendationPostgres {
      if(!row.response().equals(response))throw new RecommendationFailure(ALREADY_RESPONDED);
      return find(actor,id);
    }
-   lockScope(actor,row.sender(),false,false);
+   accepted(actor,row.sender(),false,false);
    jdbc.update("""
      update recommendation_message set response=:response,responded_at=clock_timestamp(),
        recipient_read_at=coalesce(recipient_read_at,clock_timestamp()) where id=:id and recipient_id=:actor

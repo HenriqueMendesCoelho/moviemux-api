@@ -369,13 +369,16 @@ class OwnRoundRatingHttpIT {
         " where ranking_id=? and user_id=?",UUID.class,rank,peer.id());
     jdbc.update("insert into "+table("progression_account")+"(account_id,xp_units) values (?,16200)",owner.id());
     jdbc.update("insert into "+table("progression_legacy_badge")+"(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",owner.id(),owner.id());
+    assertThat(recommend(owner,"GET","/recipients",null).body().required("items").size()).isZero();
+    assertError(recommend(owner,"POST","",recBody(handle,"MOVIE",123)),404,"recommendation.not_found");
+    UUID friendship=befriend(owner,peer,handle);
     var recipients=recommend(owner,"GET","/recipients",null);
     assertThat(recipients.status()).isEqualTo(200);assertNoStore(recipients);
     assertThat(recipients.body().required("items").size()).isEqualTo(1);
-    assertThat(recipients.body().at("/items/0/recipient_id").asText()).isEqualTo(handle.toString());
+    assertThat(recipients.body().at("/items/0/recipient_id").asText()).isEqualTo(friendship.toString());
     assertThat(recipients.body().toString()).doesNotContain(owner.id().toString(),peer.id().toString(),rank.toString(),"@");
     assertThat(recommend(outsider,"GET","/recipients",null).body().required("items").size()).isZero();
-    String movie=recBody(handle,"MOVIE",123);
+    String movie=recBody(friendship,"MOVIE",123);
     assertError(recommend(outsider,"POST","",movie),404,"recommendation.not_found");
     assertError(recommend(owner,"POST","",recBody(UUID.randomUUID(),"MOVIE",123)),404,"recommendation.not_found");
     assertError(recommend(owner,"POST","",movie.replace("/safe.jpg","https://example.invalid/a.jpg")),400,"recommendation.invalid_request");
@@ -405,7 +408,7 @@ class OwnRoundRatingHttpIT {
     assertThat(recommend(owner,"GET","/unread-count",null).body().required("count").asInt()).isEqualTo(1);
     assertThat(recommend(owner,"POST","/"+id+"/read",null).status()).isEqualTo(204);
     assertThat(recommend(owner,"GET","/unread-count",null).body().required("count").asInt()).isZero();
-    for(int i=0;i<4;i++)assertThat(recommend(owner,"POST","",recBody(handle,"TV",200+i)).status()).isEqualTo(201);
+    for(int i=0;i<4;i++)assertThat(recommend(owner,"POST","",recBody(friendship,"TV",200+i)).status()).isEqualTo(201);
     assertError(recommend(owner,"POST","",movie),429,"recommendation.rate_limit");
     var page=recommend(owner,"GET","?direction=OUTGOING&limit=2",null).body();
     assertThat(page.required("items").size()).isEqualTo(2);
@@ -416,6 +419,9 @@ class OwnRoundRatingHttpIT {
     assertThat(next.at("/items/0/recommendation_id").asText()).isNotEqualTo(cursor);
     String unreplied=page.at("/items/0/recommendation_id").asText();
     jdbc.update("delete from "+table("ranking_membership_grant")+" where ranking_id=? and user_id=? and capability='READ'",rank,peer.id());
+    // Accepted friendship persists after collection access is lost.
+    assertThat(recommend(owner,"GET","/recipients",null).body().required("items").size()).isEqualTo(1);
+    assertThat(recHttp(owner,"POST","/friendships/"+friendship+"/remove",null).status()).isEqualTo(204);
     assertError(recommend(owner,"POST","",movie),404,"recommendation.not_found");
     assertError(recommend(peer,"POST","/"+unreplied+"/respond",reply),404,"recommendation.not_found");
     assertThat(recommend(peer,"GET","?direction=INCOMING",null).body().required("items").size()).isEqualTo(5);
@@ -429,10 +435,13 @@ class OwnRoundRatingHttpIT {
     assertThat(created.status()).isEqualTo(201);
     String collection=created.body().required("collection_id").asText();
     assertThat(recHttp(peer,"POST","/tv/collections/"+collection+"/join",null).status()).isEqualTo(204);
+    var candidates=recHttp(owner,"GET","/friendships/candidates",null).body().required("items");
+    UUID friendship=befriend(owner,peer,UUID.fromString(candidates.get(0).required("recipient_id").asText()));
     var rows=recommend(owner,"GET","/recipients",null).body().required("items");
     assertThat(rows.size()).isEqualTo(1);
     assertThat(rows.toString()).doesNotContain(collection,"Synthetic private TV",peer.id().toString());
     UUID handle=UUID.fromString(rows.get(0).required("recipient_id").asText());
+    assertThat(handle).isEqualTo(friendship);
     assertThat(recommend(outside,"GET","/recipients",null).body().required("items").size()).isZero();
     var requests=new java.util.ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
     for(int i=0;i<6;i++){
@@ -456,11 +465,112 @@ class OwnRoundRatingHttpIT {
       assertThat(recHttp(other,"POST","/tv/collections/"+collection+"/join",null).status()).isEqualTo(204);
       UUID otherHandle=jdbc.queryForObject("select membership_id from "+table("tv_collection_membership")+
           " where collection_id=? and user_id=?",UUID.class,UUID.fromString(collection),other.id());
+      UUID otherFriendship=befriend(owner,other,otherHandle);
       if(j<3)for(int i=0;i<5;i++)
-        assertThat(recommend(owner,"POST","",recBody(otherHandle,"TV",700+j*10+i)).status()).isEqualTo(201);
-      else assertError(recommend(owner,"POST","",recBody(otherHandle,"TV",799)),429,"recommendation.rate_limit");
+        assertThat(recommend(owner,"POST","",recBody(otherFriendship,"TV",700+j*10+i)).status()).isEqualTo(201);
+      else assertError(recommend(owner,"POST","",recBody(otherFriendship,"TV",799)),429,"recommendation.rate_limit");
     }
     assertThat(recommend(owner,"GET","?direction=OUTGOING&limit=50",null).body().required("items").size()).isEqualTo(20);
+  }
+
+  private UUID befriend(Account actor,Account peer,UUID membership)throws Exception{
+    var request=recHttp(actor,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",membership.toString()).toString());
+    assertThat(request.status()).isEqualTo(201);
+    UUID id=UUID.fromString(request.body().required("friendship_id").asText());
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/accept",null).status()).isEqualTo(204);
+    return id;
+  }
+
+  @Test void friendshipRequestsAreExplicitPrivateBoundedAndBlockable()throws Exception {
+    var owner=user(false);var peer=user(false);var outsider=user(true);
+    UUID rank=ranking(owner,"PRIVATE");membership(rank,peer,"READ");
+    UUID peerHandle=jdbc.queryForObject("select membership_id from "+table("ranking_membership")+" where ranking_id=? and user_id=?",UUID.class,rank,peer.id());
+    UUID ownerHandle=jdbc.queryForObject("select membership_id from "+table("ranking_membership")+" where ranking_id=? and user_id=?",UUID.class,rank,owner.id());
+    String payload=JSON.createObjectNode().put("recipient_id",peerHandle.toString()).toString();
+    var candidate=recHttp(owner,"GET","/friendships/candidates?limit=1",null);
+    assertThat(candidate.status()).isEqualTo(200);assertNoStore(candidate);
+    assertThat(candidate.body().at("/items/0/recipient_id").asText()).isEqualTo(peerHandle.toString());
+    assertThat(candidate.body().toString()).doesNotContain(rank.toString(),peer.id().toString(),"@");
+    assertError(recHttp(outsider,"POST","/friendships/requests",payload),404,"friendship.not_found");
+    var request=recHttp(owner,"POST","/friendships/requests",payload);assertThat(request.status()).isEqualTo(201);
+    String id=request.body().required("friendship_id").asText();
+    assertThat(recHttp(owner,"POST","/friendships/requests",payload).status()).isEqualTo(200);
+    assertError(recHttp(peer,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",ownerHandle.toString()).toString()),409,"friendship.incoming_pending");
+    assertError(recHttp(owner,"POST","/friendships/"+id+"/accept",null),409,"friendship.invalid_transition");
+    assertError(recHttp(outsider,"POST","/friendships/"+id+"/accept",null),404,"friendship.not_found");
+    assertThat(recHttp(peer,"GET","/friendships?view=INCOMING",null).body().at("/items/0/friendship_id").asText()).isEqualTo(id);
+    assertThat(recHttp(owner,"GET","/friendships?view=OUTGOING",null).body().at("/items/0/friendship_id").asText()).isEqualTo(id);
+    assertThat(recommend(owner,"GET","/recipients",null).body().required("items").size()).isZero();
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/accept",null).status()).isEqualTo(204);
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/accept",null).status()).isEqualTo(204);
+    assertThat(recommend(owner,"GET","/recipients",null).body().at("/items/0/recipient_id").asText()).isEqualTo(id);
+    var sent=recommend(owner,"POST","",recBody(UUID.fromString(id),"MOVIE",200));assertThat(sent.status()).isEqualTo(201);
+    String card=sent.body().required("recommendation_id").asText();
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/block",null).status()).isEqualTo(204);
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/block",null).status()).isEqualTo(204);
+    assertThat(recHttp(owner,"GET","/friendships?view=BLOCKED",null).body().required("items").size()).isZero();
+    assertThat(recHttp(peer,"GET","/friendships?view=BLOCKED",null).body().at("/items/0/friendship_id").asText()).isEqualTo(id);
+    assertError(recommend(owner,"POST","",recBody(UUID.fromString(id),"MOVIE",201)),404,"recommendation.not_found");
+    assertError(recommend(peer,"POST","/"+card+"/respond","{\"response\":\"blocked\"}"),404,"recommendation.not_found");
+    assertThat(recommend(peer,"GET","?direction=INCOMING",null).body().required("items").size()).isEqualTo(1);
+    assertThat(recommend(peer,"POST","/"+card+"/read",null).status()).isEqualTo(204);
+    assertError(recHttp(owner,"POST","/friendships/requests",payload),404,"friendship.not_found");
+    assertError(recHttp(owner,"POST","/friendships/"+id+"/unblock",null),404,"friendship.not_found");
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/unblock",null).status()).isEqualTo(204);
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/unblock",null).status()).isEqualTo(204);
+    assertError(recHttp(owner,"POST","/friendships/requests",payload),409,"friendship.cooldown");
+    jdbc.update("update "+table("friendship_pair")+" set retry_after=now()-interval '1 sec' where id=?",UUID.fromString(id));
+    assertThat(recHttp(owner,"POST","/friendships/requests",payload).status()).isEqualTo(201);
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/decline",null).status()).isEqualTo(204);
+    assertThat(recHttp(peer,"POST","/friendships/"+id+"/decline",null).status()).isEqualTo(204);
+    assertError(recHttp(owner,"POST","/friendships/requests",payload),409,"friendship.cooldown");
+    assertThat(jdbc.queryForObject("select count(*) from "+table("friendship_request_event")+" where requester_id=?",Integer.class,owner.id())).isEqualTo(2);
+  }
+
+  @Test void friendshipNewRequestsSerializeQuotaAndReciprocalConsent()throws Exception{
+    var owner=user(false);UUID rank=ranking(owner,"PRIVATE");
+    var targets=new ArrayList<Account>();var handles=new ArrayList<UUID>();
+    for(int i=0;i<11;i++){
+      var peer=user(false);targets.add(peer);membership(rank,peer,"READ");
+      handles.add(jdbc.queryForObject("select membership_id from "+table("ranking_membership")+" where ranking_id=? and user_id=?",UUID.class,rank,peer.id()));
+    }
+    var futures=new ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
+    for(UUID handle:handles)futures.add(java.util.concurrent.CompletableFuture.supplyAsync(()->{
+      try{return recHttp(owner,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",handle.toString()).toString()).status();}
+      catch(Exception e){throw new RuntimeException(e);}
+    }));
+    var statuses=new ArrayList<Integer>();
+    for(var f:futures)statuses.add(f.get(30,java.util.concurrent.TimeUnit.SECONDS));
+    assertThat(statuses.stream().filter(x->x==201).count()).isEqualTo(10);
+    assertThat(statuses.stream().filter(x->x==429).count()).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from "+table("friendship_request_event")+" where requester_id=?",Integer.class,owner.id())).isEqualTo(10);
+    assertThat(recHttp(owner,"GET","/friendships?view=OUTGOING&limit=50",null).body().required("items").size()).isEqualTo(10);
+    assertThat(recommend(owner,"GET","/recipients",null).body().required("items").size()).isZero();
+    // Exact own pending replay remains valid after the quota is exhausted.
+    int index=statuses.indexOf(201);UUID handle=handles.get(index);
+    assertThat(recHttp(owner,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",handle.toString()).toString()).status()).isEqualTo(200);
+    UUID ownerHandle=jdbc.queryForObject("select membership_id from "+table("ranking_membership")+" where ranking_id=? and user_id=?",UUID.class,rank,owner.id());
+    assertError(recHttp(targets.get(index),"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",ownerHandle.toString()).toString()),409,"friendship.incoming_pending");
+    // Expired request is not actionable/visible and has cooldown for seven more days.
+    UUID pair=jdbc.queryForObject("select id from "+table("friendship_pair")+" where requested_by=? and (low_id=? or high_id=?)",UUID.class,owner.id(),targets.get(index).id(),targets.get(index).id());
+    jdbc.update("update "+table("friendship_pair")+" set requested_at=now()-interval '31 days' where id=?",pair);
+    assertError(recHttp(targets.get(index),"POST","/friendships/"+pair+"/accept",null),409,"friendship.invalid_transition");
+    assertError(recHttp(owner,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",handle.toString()).toString()),409,"friendship.cooldown");
+    assertThat(recHttp(owner,"GET","/friendships?view=OUTGOING&limit=50",null).body().required("items").size()).isEqualTo(9);
+  }
+
+  @Test void friendshipPendingLimitIsIndependentOfDailyQuota()throws Exception{
+    var owner=user(false);UUID rank=ranking(owner,"PRIVATE");
+    for(int i=0;i<20;i++){
+      var peer=user(false);UUID low=owner.id().toString().compareTo(peer.id().toString())<0?owner.id():peer.id();UUID high=low.equals(owner.id())?peer.id():owner.id();
+      UUID pair=UUID.randomUUID();
+      jdbc.update("insert into "+table("friendship_pair")+"(id,low_id,high_id,state,requested_by,requested_at,state_at) values (?,?,?,'PENDING',?,now()-interval '2 days',now()-interval '2 days')",pair,low,high,owner.id());
+      jdbc.update("insert into "+table("friendship_request_event")+"(id,pair_id,requester_id,requested_at) values (?,?,?,now()-interval '2 days')",UUID.randomUUID(),pair,owner.id());
+    }
+    var target=user(false);membership(rank,target,"READ");
+    UUID handle=jdbc.queryForObject("select membership_id from "+table("ranking_membership")+" where ranking_id=? and user_id=?",UUID.class,rank,target.id());
+    assertError(recHttp(owner,"POST","/friendships/requests",JSON.createObjectNode().put("recipient_id",handle.toString()).toString()),429,"friendship.pending_limit");
+    assertThat(jdbc.queryForObject("select count(*) from "+table("friendship_pair")+" where requested_by=?",Integer.class,owner.id())).isEqualTo(20);
   }
 
   private String recBody(UUID recipient,String media,int tmdb){
