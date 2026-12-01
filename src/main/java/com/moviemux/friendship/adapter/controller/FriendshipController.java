@@ -3,6 +3,7 @@ package com.moviemux.friendship.adapter.controller;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.*;
 import com.moviemux.friendship.adapter.repository.postgres.FriendshipPostgres;
+import com.moviemux.friendship.adapter.repository.postgres.FriendshipUsernamePostgres;
 import com.moviemux.friendship.domain.FriendshipFailure;
 import static com.moviemux.friendship.domain.FriendshipFailure.Reason.*;
 import com.moviemux.friendship.domain.FriendshipView.*;
@@ -23,10 +24,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/friendships")
 public class FriendshipController {
  private final FriendshipPostgres store;
+ private final FriendshipUsernamePostgres usernames;
  private static final Pattern UUID_PATTERN=Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
  private static final ObjectReader JSON=new ObjectMapper().readerFor(JsonNode.class)
     .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
- public FriendshipController(FriendshipPostgres store){this.store=store;}
+ public FriendshipController(FriendshipPostgres store,FriendshipUsernamePostgres usernames){this.store=store;this.usernames=usernames;}
  @JsonInclude(JsonInclude.Include.ALWAYS)
  public record CandidateResponse(UUID recipientId,String displayName,String avatarUrl,DisplayProgressionBadge progressionBadge){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -34,6 +36,29 @@ public class FriendshipController {
  @JsonInclude(JsonInclude.Include.ALWAYS)
  public record PageResponse<T>(List<T> items,UUID nextCursor){}
  public record RequestReceipt(UUID friendshipId){}
+ @JsonInclude(JsonInclude.Include.ALWAYS)
+ public record UsernameResponse(String username,OffsetDateTime canChangeAt){}
+ @JsonInclude(JsonInclude.Include.ALWAYS)
+ public record LookupResponse(String username,String displayName,String avatarUrl,DisplayProgressionBadge progressionBadge){}
+ @GetMapping("/username/me")
+ public ResponseEntity<UsernameResponse> selfUsername(HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal){
+   UUID current=actor(id,principal);query(req,Set.of());
+   var value=usernames.self(current);return ok(new UsernameResponse(value.username(),value.canChangeAt()));
+ }
+ @PutMapping("/username/me")
+ public ResponseEntity<UsernameResponse> setUsername(HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal){
+   UUID current=actor(id,principal);var value=usernames.set(current,body(req,"username"));return ok(new UsernameResponse(value.username(),value.canChangeAt()));
+ }
+ @PostMapping("/lookup")
+ public ResponseEntity<LookupResponse> lookup(HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal){
+   UUID current=actor(id,principal);var value=usernames.lookup(current,body(req,"username"));
+   return ok(new LookupResponse(value.username(),value.identity().displayName(),null,value.identity().progressionBadge()));
+ }
+ @PostMapping("/requests/by-username")
+ public ResponseEntity<RequestReceipt> requestUsername(HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal){
+   UUID current=actor(id,principal);var value=usernames.request(current,body(req,"username"));
+   return ResponseEntity.status(value.created()?201:200).cacheControl(CacheControl.noStore()).body(new RequestReceipt(value.friendshipId()));
+ }
  @GetMapping("/candidates")
  public ResponseEntity<PageResponse<CandidateResponse>> candidates(HttpServletRequest req,
     @AuthenticationPrincipal(expression="userid") UUID actor,@AuthenticationPrincipal UserDetails principal){
@@ -100,7 +125,7 @@ public class FriendshipController {
  public ResponseEntity<Map<String,String>> error(FriendshipFailure e){
    var status=switch(e.reason()){
      case NOT_FOUND->404;case INVALID_REQUEST->400;
-     case INCOMING_PENDING,COOLDOWN,INVALID_TRANSITION->409;case RATE_LIMIT,PENDING_LIMIT->429;
+     case INCOMING_PENDING,COOLDOWN,INVALID_TRANSITION,USERNAME_UNAVAILABLE,USERNAME_COOLDOWN->409;case RATE_LIMIT,PENDING_LIMIT,LOOKUP_LIMIT->429;
    };
    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code","friendship."+e.reason().name().toLowerCase(Locale.ROOT)));
  }

@@ -1092,3 +1092,16 @@ No XP is granted for series or season ratings. Episode policy is unchanged.
 V37 adds four isolated tables with SELECT/INSERT/UPDATE for
 `moviemux_runtime`, without changing previous episode rows or backfilling scores.
 `TV_ENABLED` remains false by default.
+
+### Exact friendship usernames (V38)
+Optional explicit account-owned @username is independent of display name. No
+automatic backfill or email-derived handle. Normalize optional @ and surrounding
+whitespace, ASCII lowercase, 3–30 characters (alphanumeric ends; interior
+letters, digits, dot or underscore). Self GET/PUT /friendships/username/me;
+change cooldown and retired handle reservation 30 days. Exact authenticated POST
+/friendships/lookup and POST /friendships/requests/by-username share a 30/day
+UTC resolution budget, including unknown/blocked attempts. No prefix,
+directory, raw account IDs or automatic friendship acceptance. Unknown,
+inactive, self and blocked resolution indistinguishable. Shared peer candidates
+remain. V38 grants SELECT INSERT UPDATE on the two new tables only; literal
+moviemux_runtime, separate migration operator, no DDL/DELETE.

@@ -573,6 +573,79 @@ class OwnRoundRatingHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from "+table("friendship_pair")+" where requested_by=?",Integer.class,owner.id())).isEqualTo(20);
   }
 
+  private ApiResponse username(Account actor,String method,String path,String raw)throws Exception{
+    return recHttp(actor,method,path,raw==null?null:JSON.createObjectNode().put("username",raw).toString());
+  }
+  @Test void explicitUsernameIsUniqueNormalizedReservedAndEnablesOnlyPendingFriendship()throws Exception{
+    var owner=user(false);var unrelated=user(false);var third=user(false);
+    String self="/friendships/username/me";
+    var empty=username(owner,"GET",self,null);
+    assertThat(empty.status()).isEqualTo(200);assertNoStore(empty);
+    assertThat(empty.body().required("username").isNull()).isTrue();
+    assertThat(empty.body().required("can_change_at").isNull()).isTrue();
+    var first=username(owner,"PUT",self," @Movie.Friend_1 ");
+    assertThat(first.status()).isEqualTo(200);assertThat(first.body().required("username").asText()).isEqualTo("movie.friend_1");
+    assertThat(first.body().required("can_change_at").isTextual()).isTrue();
+    assertThat(username(owner,"PUT",self,"MOVIE.FRIEND_1").body()).isEqualTo(first.body());
+    assertError(username(unrelated,"PUT",self,"Movie.Friend_1"),409,"friendship.username_unavailable");
+    assertError(username(owner,"PUT",self,"another"),409,"friendship.username_cooldown");
+    assertError(username(third,"PUT",self,"@bad-name"),400,"friendship.invalid_request");
+    assertThat(username(unrelated,"PUT",self,"@Other.User").status()).isEqualTo(200);
+    var lookup=username(owner,"POST","/friendships/lookup","@OTHER.USER");
+    assertThat(lookup.status()).isEqualTo(200);assertNoStore(lookup);
+    assertThat(lookup.body().required("username").asText()).isEqualTo("other.user");
+    assertThat(lookup.body().toString()).doesNotContain(unrelated.id().toString(),"@example");
+    assertError(username(owner,"POST","/friendships/lookup","other"),404,"friendship.not_found");
+    assertError(username(owner,"POST","/friendships/lookup","movie.friend_1"),404,"friendship.not_found");
+    assertThat(recommend(owner,"GET","/recipients",null).body().required("items").size()).isZero();
+    var requested=username(owner,"POST","/friendships/requests/by-username","OTHER.USER");
+    assertThat(requested.status()).isEqualTo(201);String id=requested.body().required("friendship_id").asText();
+    assertThat(username(owner,"POST","/friendships/requests/by-username","other.user").status()).isEqualTo(200);
+    assertError(username(unrelated,"POST","/friendships/requests/by-username","movie.friend_1"),409,"friendship.incoming_pending");
+    assertThat(recHttp(unrelated,"POST","/friendships/"+id+"/accept",null).status()).isEqualTo(204);
+    assertThat(recommend(owner,"GET","/recipients",null).body().at("/items/0/recipient_id").asText()).isEqualTo(id);
+    assertThat(recommend(owner,"POST","",recBody(UUID.fromString(id),"MOVIE",321)).status()).isEqualTo(201);
+    assertThat(recHttp(unrelated,"POST","/friendships/"+id+"/block",null).status()).isEqualTo(204);
+    var blocked=username(owner,"POST","/friendships/lookup","other.user");
+    var unknown=username(owner,"POST","/friendships/lookup","not.present");
+    assertThat(blocked.status()).isEqualTo(404);assertThat(blocked.body()).isEqualTo(unknown.body());
+    assertError(username(owner,"POST","/friendships/requests/by-username","other.user"),404,"friendship.not_found");
+    // Synthetic elapsed cooldown retains the previous exact handle reservation on change.
+    jdbc.update("update "+table("friendship_username")+" set selected_at=now()-interval '31 days' where account_id=? and current_handle",owner.id());
+    assertThat(username(owner,"PUT",self,"renamed.friend").status()).isEqualTo(200);
+    assertError(username(third,"PUT",self,"movie.friend_1"),409,"friendship.username_unavailable");
+    assertError(username(third,"POST","/friendships/lookup","movie.friend_1"),404,"friendship.not_found");
+    assertThat(username(third,"POST","/friendships/lookup","renamed.friend").status()).isEqualTo(200);
+    jdbc.update("update "+table("friendship_username")+" set reserved_until=now()-interval '1 sec' where username='movie.friend_1'");
+    assertThat(username(third,"PUT",self,"MOVIE.FRIEND_1").status()).isEqualTo(200);
+    assertThat(jdbc.queryForObject("select count(*) from "+table("friendship_username")+" where current_handle and username='movie.friend_1'",Integer.class)).isEqualTo(1);
+  }
+
+  @Test void exactUsernameRequestsAndLookupsShareAtomicDailyBudgetAndUniqueClaim()throws Exception{
+    var one=user(false);var two=user(false);var observer=user(false);
+    String self="/friendships/username/me";
+    var a=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return username(one,"PUT",self,"Race.Handle").status();}catch(Exception e){throw new RuntimeException(e);}});
+    var b=java.util.concurrent.CompletableFuture.supplyAsync(()->{try{return username(two,"PUT",self,"race.handle").status();}catch(Exception e){throw new RuntimeException(e);}});
+    assertThat(List.of(a.get(15,java.util.concurrent.TimeUnit.SECONDS),b.get(15,java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+    var futures=new ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
+    for(int i=0;i<31;i++){
+      final int n=i;
+      futures.add(java.util.concurrent.CompletableFuture.supplyAsync(()->{
+        try{return username(observer,"POST",n%2==0?"/friendships/lookup":"/friendships/requests/by-username","missing."+n).status();}
+        catch(Exception e){throw new RuntimeException(e);}
+      }));
+    }
+    var statuses=new ArrayList<Integer>();for(var f:futures)statuses.add(f.get(30,java.util.concurrent.TimeUnit.SECONDS));
+    assertThat(statuses.stream().filter(n->n==404).count()).isEqualTo(30);
+    assertThat(statuses.stream().filter(n->n==429).count()).isEqualTo(1);
+    assertError(username(observer,"POST","/friendships/requests/by-username","race.handle"),429,"friendship.lookup_limit");
+    assertThat(jdbc.queryForObject("select attempts from "+table("friendship_username_lookup_day")+" where account_id=?",Integer.class,observer.id())).isEqualTo(30);
+    assertThat(jdbc.queryForObject("select count(*) from "+table("friendship_request_event")+" where requester_id=?",Integer.class,observer.id())).isZero();
+    jdbc.update("update "+table("friendship_username_lookup_day")+" set lookup_day=lookup_day-1 where account_id=?",observer.id());
+    assertThat(username(observer,"POST","/friendships/lookup","race.handle").status()).isEqualTo(200);
+    assertThat(jdbc.queryForObject("select attempts from "+table("friendship_username_lookup_day")+" where account_id=?",Integer.class,observer.id())).isEqualTo(1);
+  }
+
   private String recBody(UUID recipient,String media,int tmdb){
     return JSON.createObjectNode().put("recipient_id",recipient.toString()).put("media_type",media)
       .put("tmdb_id",tmdb).put("title","Synthetic").put("poster_path","/safe.jpg").put("message","Watch this").toString();
