@@ -1113,13 +1113,18 @@ moviemux_runtime, separate migration operator, no DDL/DELETE.
 
 ### Optional private profile avatars (V39)
 
-Default PROFILE_AVATAR_ENABLED=false. Configure a dedicated **private** Cloudflare
-R2 bucket (no public URL/domain) with bucket-scoped Object Read & Write API
-token, static server-only access/secret keys. PROFILE_AVATAR_R2_ENDPOINT is
-https://<account-id>.r2.cloudflarestorage.com (jurisdiction-specific endpoint
-where applicable), PROFILE_AVATAR_R2_BUCKET, PROFILE_AVATAR_R2_ACCESS_KEY,
-PROFILE_AVATAR_R2_SECRET_KEY. Missing/invalid configuration disables the feature
-without changing other routes. Do not expose credentials in frontend, source,
+Default PROFILE_AVATAR_ENABLED=false. Configure a single shared **private** Cloudflare
+R2 media bucket, e.g. `moviemux-media` (no public URL/domain), with bucket-scoped
+Object Read & Write API token and static server-only access/secret keys.
+`R2_ENDPOINT` is https://<account-id>.r2.cloudflarestorage.com (jurisdiction-specific
+endpoint where applicable), `R2_BUCKET=moviemux-media`, `R2_ACCESS_KEY` and
+`R2_SECRET_KEY`. These application-level settings can be reused by future media
+features; each feature has its own independent activation flag. Missing/invalid
+configuration disables avatars without changing other routes. Avatar objects are
+strictly `avatars/{version-uuid}.jpg`; journal cleanup deletes exact avatar keys
+only, never lists or cleans the bucket globally. Future `collections/` and
+`watchlists/` prefixes are reserved; no banner feature is introduced here. Do not
+configure blanket lifecycle rules that delete currently referenced media. Do not expose credentials in frontend, source,
 or logs. SDK region auto, path style, nonchunked PUT; bounded timeouts.
 GET/PUT/DELETE /user/avatar are own authenticated state operations. Raw PUT max
 1,000,000 bytes, allowed JPEG PNG WebP AVIF GIF first frame BMP, dimensions
