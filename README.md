@@ -1058,3 +1058,7 @@ metadata are used. HTTP persistence and polling/reconnect are authoritative;
 recommendations realtime is not enabled in this MVP.
 V35 grants SELECT/INSERT/UPDATE on the new table only to moviemux_runtime;
 existing operator and preprovisioned runtime role remain required.
+
+### Recommendation realtime invalidations
+
+`RECOMMENDATION_REALTIME_ENABLED=false` by default. Enable only after compatible authenticated recommendation Socket.IO and frontend BFF deployments are verified. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` are reused. Actual committed send and first reply publish one generic empty hint for each affected account; actual mark-read publishes only to the actor. No recommendation data crosses the socket. Disabled/unavailable delivery leaves authoritative HTTP and polling unchanged; no database migration.

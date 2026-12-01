@@ -1,6 +1,7 @@
 package com.moviemux.recommendations.adapter.repository.postgres;
 
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.recommendations.adapter.realtime.RecommendationRealtimeInvalidations;
 import com.moviemux.recommendations.domain.exception.RecommendationFailure;
 import static com.moviemux.recommendations.domain.exception.RecommendationFailure.Reason.*;
 import com.moviemux.recommendations.domain.model.RecommendationView.*;
@@ -16,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class RecommendationPostgres {
  private final NamedParameterJdbcTemplate jdbc;
- public RecommendationPostgres(NamedParameterJdbcTemplate jdbc){this.jdbc=jdbc;}
+ private final RecommendationRealtimeInvalidations realtime;
+ public RecommendationPostgres(NamedParameterJdbcTemplate jdbc,RecommendationRealtimeInvalidations realtime){this.jdbc=jdbc;this.realtime=realtime;}
  // Only existing active READ relationships. No ranking names, entries or votes ever queried.
  private static final String ELIGIBLE="""
  with eligible as (
@@ -121,16 +123,24 @@ public class RecommendationPostgres {
      """,new MapSqlParameterSource().addValue("id",id).addValue("actor",actor).addValue("target",target)
        .addValue("media",card.mediaType().name()).addValue("tmdb",card.tmdbId()).addValue("title",card.title())
        .addValue("poster",card.posterPath()).addValue("message",card.message()));
-   return find(actor,id);
+   var result=find(actor,id);
+   realtime.changed(actor,target);
+   return result;
  }
  public void read(UUID actor,UUID id){
    enabled(actor,false);
-   if(jdbc.update("""
+   int changed=jdbc.update("""
      update recommendation_message set
        recipient_read_at=case when recipient_id=:actor then coalesce(recipient_read_at,clock_timestamp()) else recipient_read_at end,
        sender_read_at=case when sender_id=:actor and response is not null then coalesce(sender_read_at,clock_timestamp()) else sender_read_at end
-     where id=:id and (sender_id=:actor or recipient_id=:actor)
-     """,Map.of("actor",actor,"id",id))!=1)throw new RecommendationFailure(NOT_FOUND);
+     where id=:id and ((recipient_id=:actor and recipient_read_at is null) or
+       (sender_id=:actor and response is not null and sender_read_at is null))
+     """,Map.of("actor",actor,"id",id));
+   if(changed==1){realtime.changed(actor);return;}
+   // Preserve successful idempotent read of an existing own item, not an unauthorized/missing one.
+   if(!Boolean.TRUE.equals(jdbc.queryForObject("""
+     select exists(select 1 from recommendation_message where id=:id and (sender_id=:actor or recipient_id=:actor))
+     """,Map.of("actor",actor,"id",id),Boolean.class)))throw new RecommendationFailure(NOT_FOUND);
  }
  public Item respond(UUID actor,UUID id,String response){
    enabled(actor,false);
@@ -145,11 +155,13 @@ public class RecommendationPostgres {
      return find(actor,id);
    }
    lockScope(actor,row.sender(),false,false);
-   jdbc.update("""
+   if(jdbc.update("""
      update recommendation_message set response=:response,responded_at=clock_timestamp(),
        recipient_read_at=coalesce(recipient_read_at,clock_timestamp()) where id=:id and recipient_id=:actor
-     """,Map.of("actor",actor,"id",id,"response",response));
-   return find(actor,id);
+     """,Map.of("actor",actor,"id",id,"response",response))!=1)throw new RecommendationFailure(NOT_FOUND);
+   var result=find(actor,id);
+   realtime.changed(actor,row.sender());
+   return result;
  }
  private Item find(UUID actor,UUID id){
    return jdbc.query(ITEMS+" where m.id=:id and (m.sender_id=:actor or m.recipient_id=:actor)",
