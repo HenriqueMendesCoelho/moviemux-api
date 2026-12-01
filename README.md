@@ -1110,3 +1110,32 @@ moviemux_runtime, separate migration operator, no DDL/DELETE.
 ### Recommendation realtime invalidations
 
 `RECOMMENDATION_REALTIME_ENABLED=false` by default. Enable only after compatible authenticated recommendation Socket.IO and frontend BFF deployments are verified. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` are reused. Actual committed send and first reply publish one generic empty hint for each affected account; actual mark-read publishes only to the actor. No recommendation data crosses the socket. Disabled/unavailable delivery leaves authoritative HTTP and polling unchanged; no database migration.
+
+### Optional private profile avatars (V39)
+
+Default PROFILE_AVATAR_ENABLED=false. Configure a dedicated **private** Cloudflare
+R2 bucket (no public URL/domain) with bucket-scoped Object Read & Write API
+token, static server-only access/secret keys. PROFILE_AVATAR_R2_ENDPOINT is
+https://<account-id>.r2.cloudflarestorage.com (jurisdiction-specific endpoint
+where applicable), PROFILE_AVATAR_R2_BUCKET, PROFILE_AVATAR_R2_ACCESS_KEY,
+PROFILE_AVATAR_R2_SECRET_KEY. Missing/invalid configuration disables the feature
+without changing other routes. Do not expose credentials in frontend, source,
+or logs. SDK region auto, path style, nonchunked PUT; bounded timeouts.
+GET/PUT/DELETE /user/avatar are own authenticated state operations. Raw PUT max
+1,000,000 bytes, allowed JPEG PNG WebP AVIF GIF first frame BMP, dimensions
+<=4096 and <=16,000,000 pixels. Java validates/decodes/crops, creates fresh
+256x256 RGB and JPEG re-encodes without source metadata, target <=32KiB,
+hard <=64KiB. AVIF decoder libavif-apps in image is fixed argv, bounded
+dimensions/pixels/time and temp cleanup; Java final encoding remains authority.
+No original persisted in R2 or DB. Upload attempts max10/day UTC.
+Only authorized authenticated current opaque version GET /avatars/{version};
+private no-store. Existing visible identities may receive nullable avatar_url;
+unrelated exact username lookups, anonymous/deleted/redacted and blocked
+identities use initials. No raw URL/account enumeration. Replacement commits
+pointer only after processed upload; old/unreferenced staged objects are
+retained in durable journal and removed by bounded cleanup after grace, with
+retry. Keep scheduling enabled for cleanup; disabling feature also pauses
+cleanup until configured again. V39 grants minimum scoped DML to
+moviemux_runtime; separate Flyway operator and fresh tested backup required.
+Official R2: https://developers.cloudflare.com/r2/examples/aws/aws-sdk-java/
+and https://developers.cloudflare.com/r2/api/tokens/.

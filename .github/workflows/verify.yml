@@ -33,6 +33,12 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Install official bounded AVIF decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libavif-bin
+          avifdec --version
+          avifdec --help | grep -- --dimension-limit
       - name: Unit, HTTP, architecture and PostgreSQL tests
         run: ./mvnw --batch-mode clean verify
       - name: Require collected, successful tests
@@ -52,6 +58,7 @@ jobs:
             target/failsafe-reports
             target/site/jacoco*
             target/pit-reports
+            target/moviemux.jar
           retention-days: 14
 
   container-smoke:
@@ -64,3 +71,17 @@ jobs:
         run: docker build --tag moviemux-api:${{ github.sha }} .
       - name: Smoke image with isolated PostgreSQL 18.1
         run: bash scripts/smoke-container.sh moviemux-api:${{ github.sha }}
+
+
+  avatar-arm64-image-smoke:
+    needs: verify
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify native ARM64 runner
+        run: test "$(uname -m)" = aarch64
+      - name: Build actual ARM64 image without publishing
+        run: docker build --tag moviemux-api-arm:${{ github.sha }} .
+      - name: Smoke ARM64 image and packaged AVIF decoder
+        run: bash scripts/smoke-container.sh moviemux-api-arm:${{ github.sha }}

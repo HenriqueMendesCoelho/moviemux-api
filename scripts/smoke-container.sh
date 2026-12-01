@@ -8,9 +8,13 @@ network="${prefix}-network"
 database="${prefix}-postgres"
 api="${prefix}-api"
 probe="${prefix}-probe"
+avatar_fixture=""
+webp_fixture=""
 cleanup() {
   status=$?
   trap - EXIT
+  if [ -n "$avatar_fixture" ]; then rm -f "$avatar_fixture"; fi
+  if [ -n "$webp_fixture" ]; then rm -f "$webp_fixture"; fi
   if [ "$status" -ne 0 ]; then
     docker logs "$api" 2>&1 || true
     docker logs "$database" 2>&1 || true
@@ -102,18 +106,32 @@ test "$archive_history" = 1
 author_history="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc \
   "select count(*) from public.flyway_schema_history where version='4' and type='SQL' and success")"
 test "$author_history" = 1
-for version in 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38; do
+for version in 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39; do
   current_history="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc \
     "select count(*) from public.flyway_schema_history where version='$version' and type='SQL' and success")"
   test "$current_history" = 1
 done
 tables="$(docker exec "$database" psql -U moviemux_smoke -d moviemux_smoke -Atc \
   "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")"
-test "$tables" = 60
-printf '%s\n' 'PASS: V1 through V38 applied exactly once; 59 application tables plus Flyway history'
+test "$tables" = 63
+printf '%s\n' 'PASS: V1 through V39 applied exactly once; 62 application tables plus Flyway history'
 
 # Verify the packaged operator entrypoint without connecting to any database.
 docker run --rm --network none --entrypoint java "$image" \
   -Dloader.main=com.moviemux.ranking.adapter.repository.postgres.LegacyCutoverCli \
   -cp /app/moviemux.jar org.springframework.boot.loader.launch.PropertiesLauncher --help \
   | grep -F 'MovieMux legacy cutover operator: status | fence | preview | apply | import-discord'
+
+
+# Decode a generated ordinary fixture with the exact native image package.
+avatar_fixture=$(mktemp)
+base64 -d src/test/resources/avatar/ordinary.avif.b64 > "$avatar_fixture"
+docker run --rm --network none --entrypoint /usr/bin/avifdec "$image" --version
+docker run --rm --network none -v "$avatar_fixture:/input.avif:ro" --entrypoint /usr/bin/avifdec "$image" \
+  --jobs 1 --size-limit 16000000 --dimension-limit 4096 --index 0 --depth 8 --ignore-icc -- /input.avif /tmp/decoded.png
+webp_fixture=$(mktemp)
+base64 -d src/test/resources/avatar/ordinary.webp.b64 > "$webp_fixture"
+docker run --rm --network none -v "$avatar_fixture:/input.avif:ro" -v "$webp_fixture:/input.webp:ro" --entrypoint java "$image" \
+  -Djava.awt.headless=true -Dloader.main=com.moviemux.avatar.adapter.image.AvatarCodecSmoke \
+  -cp /app/moviemux.jar org.springframework.boot.loader.launch.PropertiesLauncher /input.avif /input.webp \
+  | grep -F 'PASS: packaged AVIF and WebP decoded and Java re-encoded'
