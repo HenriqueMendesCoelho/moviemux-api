@@ -1117,7 +1117,7 @@ An active member with current movie collection READ can compare their own
 watchlist against live entries in that collection, including an archived
 readable collection. `GET /movies/collections/{collection}/watchlists/{watchlist}/intersection`
 returns exact positive canonical TMDB IDs (50 default, at most 100, ascending
-cursor). This is not the legacy global-rated lookup and never reads movie
+cursor). The existing authenticated /rankings/{collection}/watchlists/{watchlist}/intersection compatibility alias uses the same handlers. This is not the legacy global-rated lookup and never reads movie
 scores. `POST .../intersection/remove` accepts only `{"tmdb_ids":[...]}`,
 1–100 distinct selected IDs. It locks the collection and owned watchlist,
 rechecks current membership and every selected match and either deletes all
