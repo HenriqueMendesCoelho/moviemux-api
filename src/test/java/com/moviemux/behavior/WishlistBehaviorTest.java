@@ -141,7 +141,7 @@ class WishlistBehaviorTest {
 
   @Test
   void deletingSomeoneElsesListIsNoOp() {
-    when(repository.findById(id)).thenReturn(Optional.of(wishlist(2)));
+    when(repository.findByIdForUpdate(id)).thenReturn(Optional.of(wishlist(2)));
     delete.execute(
         new DeleteWishlistCommand(id, UUID.fromString("00000000-0000-0000-0000-000000000099")));
     verifyNoInteractions(moviesWishlistsRepository);
@@ -151,10 +151,10 @@ class WishlistBehaviorTest {
   @Test
   void ownerDeleteRemovesJoinRowsBeforeWishlist() {
     Wishlist w = wishlist(2);
-    when(repository.findById(id)).thenReturn(Optional.of(w));
+    when(repository.findByIdForUpdate(id)).thenReturn(Optional.of(w));
     delete.execute(new DeleteWishlistCommand(id, UUID.fromString(owner.toString())));
     InOrder order = inOrder(repository, moviesWishlistsRepository);
-    order.verify(repository).findById(id);
+    order.verify(repository).findByIdForUpdate(id);
     order.verify(moviesWishlistsRepository).deleteAll(w.getMoviesWishlists());
     order.verify(repository).delete(w);
   }

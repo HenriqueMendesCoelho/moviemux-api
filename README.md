@@ -1110,3 +1110,18 @@ moviemux_runtime, separate migration operator, no DDL/DELETE.
 ### Recommendation realtime invalidations
 
 `RECOMMENDATION_REALTIME_ENABLED=false` by default. Enable only after compatible authenticated recommendation Socket.IO and frontend BFF deployments are verified. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` are reused. Actual committed send and first reply publish one generic empty hint for each affected account; actual mark-read publishes only to the actor. No recommendation data crosses the socket. Disabled/unavailable delivery leaves authoritative HTTP and polling unchanged; no database migration.
+
+### Scoped personal watchlist cleanup
+
+An active member with current movie collection READ can compare their own
+watchlist against live entries in that collection, including an archived
+readable collection. `GET /movies/collections/{collection}/watchlists/{watchlist}/intersection`
+returns exact positive canonical TMDB IDs (50 default, at most 100, ascending
+cursor). This is not the legacy global-rated lookup and never reads movie
+scores. `POST .../intersection/remove` accepts only `{"tmdb_ids":[...]}`,
+1–100 distinct selected IDs. It locks the collection and owned watchlist,
+rechecks current membership and every selected match and either deletes all
+selected junctions (reordering remaining one-based positions), or returns
+409 `wishlist.intersection_stale` without partial removal. The collection,
+canonical catalog, ratings and all other wishlists are untouched.
+Uses existing runtime DML and no new migration.

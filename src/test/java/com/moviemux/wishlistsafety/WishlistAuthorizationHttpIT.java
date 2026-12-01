@@ -324,6 +324,80 @@ class WishlistAuthorizationHttpIT {
     assertThat(UNEXPECTED_OUTBOUND).isEmpty();
   }
 
+  @Test
+  void contextualIntersectionIsOwnAtomicScopedAndPreservesWatchlistOrder() throws Exception {
+    Actors actors=registerTwoUsers();
+    UUID owner=UUID.fromString(actors.ownerId());
+    UUID outsider=jdbc.queryForObject("select id from \"user\" where email='outsider@example.test'",UUID.class);
+    UUID collection=UUID.randomUUID(),other=UUID.randomUUID(),watch=UUID.randomUUID(),peerWatch=UUID.randomUUID();
+    // Directly seed independent contextual movie fixtures; no real provider lookup or rating inference.
+    var tx=new org.springframework.transaction.support.TransactionTemplate(
+        new org.springframework.jdbc.datasource.DataSourceTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+    tx.executeWithoutResult(status->{
+      for(UUID rank:List.of(collection,other)){
+        jdbc.update("insert into ranking(id,owner_user_id,visibility,admission,created_at) values (?,?,'PRIVATE','INVITATION',now())",rank,owner);
+        jdbc.update("insert into ranking_membership(ranking_id,user_id,active,created_at) values (?,?,true,now())",rank,owner);
+      }
+      jdbc.update("insert into ranking_membership(ranking_id,user_id,active,created_at) values (?,?,true,now())",collection,outsider);
+    });
+    jdbc.update("insert into user_wishlist(id,created_at,name,shareable,user_id) values (?,now(),'Personal',true,?),(?,now(),'Other',true,?)",watch,owner,peerWatch,outsider);
+    var ids=List.of(900003L,900004L,900001L,900002L,900005L,2147483648L);
+    for(int i=0;i<ids.size();i++){
+      long id=ids.get(i);jdbc.update("insert into movie_wishlist(tmdb_id,url_image) values (?,'/synthetic.jpg')",id);
+      jdbc.update("insert into movie_wishlist_user_wishlist(movie_id,wishlist_id,wishlist_order) values (?,?,?)",id,watch,i+1);
+    }
+    jdbc.update("insert into movie_wishlist_user_wishlist(movie_id,wishlist_id,wishlist_order) values (900001,?,1)",peerWatch);
+    UUID staleEntry=null;
+    for(long id:List.of(900001L,900002L,900004L,900005L,2147483648L,0L)){
+      UUID movie=UUID.randomUUID(),entry=UUID.randomUUID();
+      jdbc.update("insert into movie(id,created_at,legacy_eligible,english_title,tmdb_id) values (?,now(),false,'Synthetic',?)",movie,id==0?null:id);
+      UUID rank=id==900005?other:collection;
+      jdbc.update("insert into ranking_movie_entry(ranking_id,entry_id,movie_id,created_at) values (?,?,?,now())",rank,entry,movie);
+      if(id==900004)jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),rank,entry);
+      if(id==900002)staleEntry=entry;
+    }
+    String base="/movies/collections/"+collection+"/watchlists/"+watch+"/intersection";
+    String peerBase="/movies/collections/"+collection+"/watchlists/"+peerWatch+"/intersection";
+    var first=get(base+"?limit=1",actors.ownerToken(),200);
+    assertThat(first.toString()).isEqualTo("{\"items\":[{\"tmdb_id\":900001}],\"next_cursor\":900001}");
+    var second=get(base+"?limit=1&after=900001",actors.ownerToken(),200);
+    assertThat(second.toString()).isEqualTo("{\"items\":[{\"tmdb_id\":900002}],\"next_cursor\":null}");
+    assertThat(get(base+"?after=900002",actors.ownerToken(),200).get("items").size()).isZero();
+    get(base,actors.outsiderToken(),404);get(peerBase,actors.ownerToken(),404);get(peerBase,actors.outsiderToken(),404);
+    jdbc.update("insert into ranking_membership_grant(ranking_id,user_id,capability) values (?,?,'READ')",collection,outsider);
+    assertThat(get(peerBase,actors.outsiderToken(),200).get("items").size()).isEqualTo(1);
+    jdbc.update("delete from ranking_membership_grant where ranking_id=? and user_id=?",collection,outsider);
+    get(peerBase,actors.outsiderToken(),404);
+    var before=snapshot();
+    for(String query:List.of("?limit=0","?limit=101","?limit=1&limit=2","?after=0","?after=2147483648","?extra=x"))get(base+query,actors.ownerToken(),400);
+    for(String raw:List.of("{\"tmdb_ids\":[]}","{\"tmdb_ids\":[900001,900001]}","{\"tmdb_ids\":[2147483648]}","{\"tmdb_ids\":[1.0]}","{\"tmdb_ids\":[0]}","{\"tmdb_ids\":[900001],\"x\":1}"))
+      request("POST",base+"/remove",raw,"application/json",actors.ownerToken(),400);
+    json("POST",base+"/remove",Map.of("tmdb_ids",List.of(900001)),actors.outsiderToken(),404);
+    assertThat(snapshot()).isEqualTo(before);
+    assertThat(json("POST",base+"/remove",Map.of("tmdb_ids",List.of(900001,900003)),actors.ownerToken(),409).get("code").asText()).isEqualTo("wishlist.intersection_stale");
+    assertThat(snapshot()).isEqualTo(before);
+    jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),collection,staleEntry);
+    assertThat(json("POST",base+"/remove",Map.of("tmdb_ids",List.of(900001,900002)),actors.ownerToken(),409).get("code").asText()).isEqualTo("wishlist.intersection_stale");
+    assertThat(snapshot()).isEqualTo(before);
+    jdbc.update("update ranking_movie_entry set removed_at=null,removal_token=null where ranking_id=? and entry_id=?",collection,staleEntry);
+    jdbc.update("update ranking set archived_at=now() where id=?",collection);
+    var entries=jdbc.queryForList("select * from ranking_movie_entry order by ranking_id,entry_id");
+    var films=jdbc.queryForList("select * from movie order by id");
+    var ratings=jdbc.queryForList("select * from ranking_movie_rating order by ranking_id,round_id,author_id");
+    var removed=json("POST",base+"/remove",Map.of("tmdb_ids",List.of(900002,900001)),actors.ownerToken(),200);
+    assertThat(removed.toString()).isEqualTo("{\"removed_tmdb_ids\":[900002,900001],\"removed_count\":2}");
+    assertThat(storedMovieIds(watch.toString())).containsExactly(900003L,900004L,900005L,2147483648L);
+    assertThat(jdbc.queryForList("select wishlist_order from movie_wishlist_user_wishlist where wishlist_id=? order by wishlist_order",Integer.class,watch)).containsExactly(1,2,3,4);
+    assertThat(storedMovieIds(peerWatch.toString())).containsExactly(900001L);
+    assertThat(jdbc.queryForObject("select updated_at is not null from user_wishlist where id=?",Boolean.class,watch)).isTrue();
+    assertThat(jdbc.queryForList("select * from ranking_movie_entry order by ranking_id,entry_id")).isEqualTo(entries);
+    assertThat(jdbc.queryForList("select * from movie order by id")).isEqualTo(films);
+    assertThat(jdbc.queryForList("select * from ranking_movie_rating order by ranking_id,round_id,author_id")).isEqualTo(ratings);
+    assertThat(snapshot().rows().get("catalog")).isEqualTo(before.rows().get("catalog"));
+    assertThat(snapshot().outbound()).isEqualTo(before.outbound());
+    json("POST",base+"/remove",Map.of("tmdb_ids",List.of(900001)),actors.ownerToken(),409);
+  }
+
   private record Actors(String ownerId, String ownerToken, String outsiderToken) {}
 
   private Actors registerTwoUsers() throws Exception {
