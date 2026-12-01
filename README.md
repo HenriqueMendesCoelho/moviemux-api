@@ -1059,7 +1059,7 @@ quota 20 per UTC day, 5 per recipient. New sends/replies require current shared
 relationship; existing participant history remains if membership ends.
 No XP, hidden votes, public identities, account enumeration, or private collection
 metadata are used. HTTP persistence and polling/reconnect are authoritative;
-recommendations realtime is not enabled in this MVP.
+recommendation realtime is disabled by default; see the optional configuration below.
 V35 grants SELECT/INSERT/UPDATE on the new table only to moviemux_runtime;
 existing operator and preprovisioned runtime role remain required.
 
@@ -1105,3 +1105,8 @@ directory, raw account IDs or automatic friendship acceptance. Unknown,
 inactive, self and blocked resolution indistinguishable. Shared peer candidates
 remain. V38 grants SELECT INSERT UPDATE on the two new tables only; literal
 moviemux_runtime, separate migration operator, no DDL/DELETE.
+
+
+### Recommendation realtime invalidations
+
+`RECOMMENDATION_REALTIME_ENABLED=false` by default. Enable only after compatible authenticated recommendation Socket.IO and frontend BFF deployments are verified. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` are reused. Actual committed send and first reply publish one generic empty hint for each affected account; actual mark-read publishes only to the actor. No recommendation data crosses the socket. Disabled/unavailable delivery leaves authoritative HTTP and polling unchanged; no database migration.
