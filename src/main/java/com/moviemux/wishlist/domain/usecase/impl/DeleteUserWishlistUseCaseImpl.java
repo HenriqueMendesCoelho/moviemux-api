@@ -23,7 +23,7 @@ public class DeleteUserWishlistUseCaseImpl implements DeleteUserWishlistUseCase 
   public void execute(DeleteWishlistCommand command) {
     UUID wishlistId = command.wishlistId();
     UUID userId = command.actorId();
-    Wishlist wishlist = repository.findById(wishlistId).orElse(null);
+    Wishlist wishlist = repository.findByIdForUpdate(wishlistId).orElse(null);
     if (wishlist == null || !wishlist.getUser().getId().equals(userId)) {
       return;
     }

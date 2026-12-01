@@ -1139,3 +1139,18 @@ cleanup until configured again. V39 grants minimum scoped DML to
 moviemux_runtime; separate Flyway operator and fresh tested backup required.
 Official R2: https://developers.cloudflare.com/r2/examples/aws/aws-sdk-java/
 and https://developers.cloudflare.com/r2/api/tokens/.
+
+### Scoped personal watchlist cleanup
+
+An active member with current movie collection READ can compare their own
+watchlist against live entries in that collection, including an archived
+readable collection. `GET /movies/collections/{collection}/watchlists/{watchlist}/intersection`
+returns exact positive canonical TMDB IDs (50 default, at most 100, ascending
+cursor). This is not the legacy global-rated lookup and never reads movie
+scores. `POST .../intersection/remove` accepts only `{"tmdb_ids":[...]}`,
+1–100 distinct selected IDs. It locks the collection and owned watchlist,
+rechecks current membership and every selected match and either deletes all
+selected junctions (reordering remaining one-based positions), or returns
+409 `wishlist.intersection_stale` without partial removal. The collection,
+canonical catalog, ratings and all other wishlists are untouched.
+Uses existing runtime DML and no new migration.
