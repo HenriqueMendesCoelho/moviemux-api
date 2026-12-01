@@ -355,6 +355,12 @@ class WishlistAuthorizationHttpIT {
       jdbc.update("insert into ranking_movie_entry(ranking_id,entry_id,movie_id,created_at) values (?,?,?,now())",rank,entry,movie);
       if(id==900004)jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),rank,entry);
       if(id==900002)staleEntry=entry;
+      if(id==900001){
+        UUID round=UUID.randomUUID(),author=UUID.randomUUID();
+        jdbc.update("insert into ranking_author_identity(ranking_id,author_id,account_id,deleted_public_code) values (?,?,?,?)",rank,author,owner,UUID.randomUUID());
+        jdbc.update("insert into ranking_movie_round(ranking_id,entry_id,round_id,round_number,created_at,revealed) values (?,?,?,1,now(),false)",rank,entry,round);
+        jdbc.update("insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at) values (?,?,?,9,now())",rank,round,author);
+      }
     }
     String base="/movies/collections/"+collection+"/watchlists/"+watch+"/intersection";
     String peerBase="/movies/collections/"+collection+"/watchlists/"+peerWatch+"/intersection";
@@ -384,7 +390,19 @@ class WishlistAuthorizationHttpIT {
     var entries=jdbc.queryForList("select * from ranking_movie_entry order by ranking_id,entry_id");
     var films=jdbc.queryForList("select * from movie order by id");
     var ratings=jdbc.queryForList("select * from ranking_movie_rating order by ranking_id,round_id,author_id");
-    var removed=json("POST",base+"/remove",Map.of("tmdb_ids",List.of(900002,900001)),actors.ownerToken(),200);
+    String selected=JSON.writeValueAsString(Map.of("tmdb_ids",List.of(900002,900001)));
+    HttpRequest concurrent=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+base+"/remove"))
+        .timeout(Duration.ofSeconds(20)).header("Authorization","Bearer "+actors.ownerToken()).header("Content-Type","application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(selected)).build();
+    var a=http.sendAsync(concurrent,HttpResponse.BodyHandlers.ofString());
+    var b=http.sendAsync(concurrent,HttpResponse.BodyHandlers.ofString());
+    var responses=List.of(a.get(25,java.util.concurrent.TimeUnit.SECONDS),b.get(25,java.util.concurrent.TimeUnit.SECONDS));
+    assertThat(responses).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200,409);
+    var winning=responses.stream().filter(response->response.statusCode()==200).findFirst().orElseThrow();
+    var stale=responses.stream().filter(response->response.statusCode()==409).findFirst().orElseThrow();
+    assertThat(winning.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+    assertThat(JSON.readTree(stale.body()).get("code").asText()).isEqualTo("wishlist.intersection_stale");
+    var removed=JSON.readTree(winning.body());
     assertThat(removed.toString()).isEqualTo("{\"removed_tmdb_ids\":[900002,900001],\"removed_count\":2}");
     assertThat(storedMovieIds(watch.toString())).containsExactly(900003L,900004L,900005L,2147483648L);
     assertThat(jdbc.queryForList("select wishlist_order from movie_wishlist_user_wishlist where wishlist_id=? order by wishlist_order",Integer.class,watch)).containsExactly(1,2,3,4);
