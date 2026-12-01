@@ -70,7 +70,8 @@ public class ProfileAvatarController {
    int status=switch(e.reason()){
      case INVALID_IMAGE->400;case TOO_LARGE->413;case DISABLED,UNAVAILABLE->503;case RATE_LIMIT->429;case NOT_FOUND->404;
    };
-   return ResponseEntity.status(status).cacheControl(CacheControl.noStore().cachePrivate()).body(Map.of("code","avatar."+e.reason().name().toLowerCase(Locale.ROOT)));
+   return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).cacheControl(CacheControl.noStore().cachePrivate())
+     .header("X-Content-Type-Options","nosniff").body(Map.of("code","avatar."+e.reason().name().toLowerCase(Locale.ROOT)));
  }
  @ExceptionHandler({DataAccessException.class,TransactionException.class})
  public ResponseEntity<Map<String,String>> unavailable(){

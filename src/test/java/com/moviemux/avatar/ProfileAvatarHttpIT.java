@@ -93,6 +93,7 @@ class ProfileAvatarHttpIT {
    var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+path)).timeout(Duration.ofSeconds(15));
    if(a!=null)b.header("Authorization","Bearer "+a.token());
    if(type!=null)b.header("Content-Type",type);
+   if(path.startsWith("/avatars/"))b.header("Accept","image/jpeg");
    var r=http.send(b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofByteArray(body)).build(),HttpResponse.BodyHandlers.ofByteArray());
    return new Result(r.statusCode(),r.body(),r.headers().firstValue("Cache-Control").orElse(""),r.headers().firstValue("Content-Type").orElse(""));
  }
@@ -115,7 +116,11 @@ class ProfileAvatarHttpIT {
    assertThat(storage.objects).containsOnlyKeys(oldId);assertThat(storage.objects.get(oldId)).isNotEqualTo(input);
    var image=json(owner,"GET",old,null);assertThat(image.status()).isEqualTo(200);assertThat(image.cache()).contains("no-store");assertThat(image.contentType()).isEqualTo("image/jpeg");
    var decoded=ImageIO.read(new ByteArrayInputStream(image.bytes()));assertThat(decoded.getWidth()).isEqualTo(256);assertThat(decoded.getHeight()).isEqualTo(256);
-   assertThat(json(null,"GET",old,null).status()).isIn(401,403);assertThat(json(outside,"GET",old,null).status()).isEqualTo(404);
+   assertThat(json(null,"GET",old,null).status()).isIn(401,403);
+   var denied=json(outside,"GET",old,null);var unknown=json(outside,"GET","/avatars/"+UUID.randomUUID(),null);
+   assertThat(denied.status()).isEqualTo(404);assertThat(unknown.status()).isEqualTo(404);
+   assertThat(denied.contentType()).isEqualTo("application/json");assertThat(denied.cache()).contains("no-store","private");
+   assertThat(denied.json().required("code").asText()).isEqualTo("avatar.not_found");assertThat(denied.json()).isEqualTo(unknown.json());
    var film=json(owner,"POST","/movies/collections","{\"name\":\"Synthetic shared\",\"visibility\":\"PRIVATE\",\"admission\":\"OPEN\"}");
    assertThat(film.status()).isEqualTo(201);String rank=film.json().required("ranking_id").asText();
    assertThat(json(peer,"POST","/movies/collections/"+rank+"/join",null).status()).isEqualTo(204);
