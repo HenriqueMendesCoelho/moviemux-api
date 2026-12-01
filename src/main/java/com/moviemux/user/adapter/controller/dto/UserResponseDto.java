@@ -19,6 +19,8 @@ public class UserResponseDto {
   private StatisticsResponseDto statistics;
   private OffsetDateTime createdAt;
   private OffsetDateTime updatedAt;
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+  private String avatarUrl;
 
   public UserResponseDto(User user) {
 

@@ -1,7 +1,6 @@
 package com.moviemux.series.adapter.controller;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.moviemux.series.domain.model.TvCollections.Reviews;
 import com.moviemux.series.domain.repository.TvScopeRatings;
 import com.moviemux.series.domain.repository.TvScopeRatings.Target;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,9 +45,9 @@ public class TvScopeRatingController {
     return ok(new SeasonDetail(t.season(),d.seasonNumber(),d.ownScore(),d.revealed(),d.canReveal(),d.reviewCount(),d.totalScore(),d.averageRating()));
   }
   @GetMapping({"/reviews","/seasons/{season}/reviews"})
-  ResponseEntity<Reviews> reviews(@PathVariable String collection,@PathVariable String entry,@PathVariable(required=false) String season,HttpServletRequest request,
+  ResponseEntity<ReviewPhotos> reviews(@PathVariable String collection,@PathVariable String entry,@PathVariable(required=false) String season,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
-    empty(request);return ok(ratings.reviews(target(collection,entry,season,user,principal)));
+    empty(request);return ok(ReviewPhotos.from(ratings.reviews(target(collection,entry,season,user,principal))));
   }
   @PutMapping("/rating/me")
   ResponseEntity<SeriesRating> rateSeries(@PathVariable String collection,@PathVariable String entry,HttpServletRequest request,

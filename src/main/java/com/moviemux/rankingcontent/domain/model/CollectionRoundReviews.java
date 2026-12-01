@@ -12,9 +12,10 @@ public record CollectionRoundReviews(UUID roundId, Boolean revealed, List<Review
     public OwnStatus(UUID roundId,boolean present,Integer score){this(roundId,present,score,null);}
   }
   public record Review(UUID publicCode, String displayName, boolean deleted, boolean own,
-      Integer score, OffsetDateTime createdAt, OffsetDateTime updatedAt, DisplayProgressionBadge progressionBadge) {
+      Integer score, OffsetDateTime createdAt, OffsetDateTime updatedAt, DisplayProgressionBadge progressionBadge,String avatarUrl) {
+    public Review(UUID publicCode,String displayName,boolean deleted,boolean own,Integer score,OffsetDateTime createdAt,OffsetDateTime updatedAt,DisplayProgressionBadge progressionBadge){this(publicCode,displayName,deleted,own,score,createdAt,updatedAt,progressionBadge,null);}
     public Review(UUID publicCode,String displayName,boolean deleted,boolean own,Integer score,OffsetDateTime createdAt,OffsetDateTime updatedAt) {
-      this(publicCode,displayName,deleted,own,score,createdAt,updatedAt,null);
+      this(publicCode,displayName,deleted,own,score,createdAt,updatedAt,null,null);
     }
   }
 }

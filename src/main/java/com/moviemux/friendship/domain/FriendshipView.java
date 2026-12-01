@@ -9,7 +9,7 @@ public final class FriendshipView {
  private FriendshipView(){}
  public enum View { FRIENDS, INCOMING, OUTGOING, BLOCKED }
  public enum Action { ACCEPT, DECLINE, REMOVE, BLOCK, UNBLOCK }
- public record Identity(String displayName,DisplayProgressionBadge progressionBadge){}
+ public record Identity(String displayName,DisplayProgressionBadge progressionBadge,String avatarUrl){public Identity(String displayName,DisplayProgressionBadge progressionBadge){this(displayName,progressionBadge,null);}}
  public record Candidate(UUID recipientId,Identity identity){}
  public record Friend(UUID friendshipId,Identity identity,OffsetDateTime createdAt){}
  public record Page<T>(List<T> items,UUID nextCursor){}

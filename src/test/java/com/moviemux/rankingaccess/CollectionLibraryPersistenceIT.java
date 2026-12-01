@@ -36,7 +36,7 @@ class CollectionLibraryPersistenceIT {
       };
       var jdbc=new JdbcTemplate(ds);
       var tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
-      var service=new ReadCollectionLibraryUseCaseImpl(new CollectionLibraryPostgresAdapter(new NamedParameterJdbcTemplate(ds)));
+      var service=new ReadCollectionLibraryUseCaseImpl(new CollectionLibraryPostgresAdapter(new NamedParameterJdbcTemplate(ds),()->true));
       UUID owner=UUID.randomUUID(), outsider=UUID.randomUUID(), ranking=UUID.randomUUID(), other=UUID.randomUUID();
       for(UUID id:new UUID[]{owner,outsider}){
         jdbc.update("insert into \"user\"(id,created_at,email,name,password) values (?,now(),?,'Synthetic','synthetic')",id,id+"@example.invalid");
@@ -127,19 +127,45 @@ class CollectionLibraryPersistenceIT {
       assertThat(filtered.items()).extracting(Card::entryId).containsExactly(entryA);
       jdbc.update("insert into progression_account(account_id,xp_units) values (?,16200)",owner);
       jdbc.update("insert into progression_legacy_badge(account_id,granted,updated_at,updated_by) values (?,true,now(),?)",owner,owner);
-      var reviews=new ReadCollectionRoundReviewsUseCaseImpl(new CollectionRoundReviewsPostgresAdapter(new NamedParameterJdbcTemplate(ds)));
+      UUID photo=UUID.randomUUID();
+      jdbc.update("insert into profile_avatar_object(version,owner_id,staged_at,active,next_attempt_at) values (?,?,now(),true,now())",photo,owner);
+      jdbc.update("insert into user_profile_avatar(account_id,version,updated_at) values (?,?,now())",owner,photo);
+      var reviews=new ReadCollectionRoundReviewsUseCaseImpl(new CollectionRoundReviewsPostgresAdapter(new NamedParameterJdbcTemplate(ds),()->true));
       var disclosed=reviews.read(actor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC);
       assertThat(disclosed.revealed()).isTrue();
       assertThat(disclosed.items()).hasSize(1);
       assertThat(disclosed.items().getFirst().score()).isEqualTo(2);
       assertThat(disclosed.items().getFirst().own()).isTrue();
+      assertThat(disclosed.items().getFirst().avatarUrl()).isEqualTo("/avatars/"+photo);
+      var off=new CollectionRoundReviewsPostgresAdapter(new NamedParameterJdbcTemplate(ds),()->false);
+      assertThat(off.find(ranking,owner,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).orElseThrow().items().getFirst().avatarUrl()).isNull();
       assertThat(disclosed.items().getFirst().progressionBadge()).isEqualTo(new com.moviemux.progression.domain.model.DisplayProgressionBadge(10,true));
       assertThat(disclosed.items().getFirst().publicCode()).isNotEqualTo(owner).isNotEqualTo(author);
       assertThat(reviews.read(actor,ranking,entryA,hidden,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items()).isEmpty();
       assertThat(reviews.own(actor,ranking,entryA,hidden).present()).isTrue();
       assertThat(reviews.own(actor,ranking,entryA,hidden).score()).isEqualTo(10);
       jdbc.update("insert into ranking_membership_grant(ranking_id,user_id,capability) values (?,?, 'READ')",ranking,outsider);
-      var absent=reviews.own(new RankingActor(outsider,true),ranking,entryA,hidden);
+      var peerActor=new RankingActor(outsider,true);
+      var friends=new com.moviemux.friendship.adapter.repository.postgres.FriendshipPostgres(new NamedParameterJdbcTemplate(ds),false,()->true);
+      assertThat(friends.candidates(outsider,null,10).items()).singleElement().satisfies(candidate->{
+        assertThat(candidate.identity().avatarUrl()).isEqualTo("/avatars/"+photo);
+        assertThat(candidate.identity().displayName()).isEqualTo("Synthetic");
+      });
+      assertThat(reviews.read(peerActor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items().getFirst().avatarUrl()).isEqualTo("/avatars/"+photo);
+      jdbc.update("insert into friendship_pair(id,low_id,high_id,state,state_at,low_blocked) values (?,least(?::uuid,?::uuid),greatest(?::uuid,?::uuid),'NONE',now(),true)",UUID.randomUUID(),owner,outsider,owner,outsider);
+      assertThat(reviews.read(peerActor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items().getFirst().avatarUrl()).isNull();
+      assertThat(tx.execute(st->service.detail(peerActor,ranking,entryA)).addedByAvatarUrl()).isNull();
+      assertThat(friends.candidates(outsider,null,10).items()).isEmpty();
+      assertThat(friends.list(owner,com.moviemux.friendship.domain.FriendshipView.View.BLOCKED,null,10).items()
+          .stream().allMatch(friend->friend.identity().avatarUrl()==null)).isTrue();
+      jdbc.update("delete from friendship_pair where low_id=least(?::uuid,?::uuid) and high_id=greatest(?::uuid,?::uuid)",owner,outsider,owner,outsider);
+      jdbc.update("update user_statistics set consecutive_failed_login_attempts=10 where user_id=?",owner);
+      assertThat(reviews.read(peerActor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items().getFirst().avatarUrl()).isNull();
+      jdbc.update("update user_statistics set consecutive_failed_login_attempts=0 where user_id=?",owner);
+      jdbc.update("update \"user\" set name='redacted@example.invalid' where id=?",owner);
+      assertThat(reviews.read(peerActor,ranking,entryA,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).items().getFirst().avatarUrl()).isNull();
+      jdbc.update("update \"user\" set name='Synthetic' where id=?",owner);
+      var absent=reviews.own(peerActor,ranking,entryA,hidden);
       assertThat(absent.present()).isFalse();assertThat(absent.score()).isNull();
       jdbc.update("delete from ranking_membership_grant where ranking_id=? and user_id=?",ranking,outsider);
       assertThat(reviews.read(actor,ranking,entryA,hidden,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC).total()).isZero();
@@ -149,6 +175,7 @@ class CollectionLibraryPersistenceIT {
       assertThat(detail.addedByDisplayName()).isEqualTo("Synthetic");
       assertThat(detail.addedByPublicCode()).isNotEqualTo(owner).isNotEqualTo(author);
       assertThat(detail.addedByDeleted()).isFalse();
+      assertThat(detail.addedByAvatarUrl()).isEqualTo("/avatars/"+photo);
       assertThat(detail.addedByProgressionBadge()).isEqualTo(new com.moviemux.progression.domain.model.DisplayProgressionBadge(10,true));
       assertThat(detail.latestRound().roundId()).isEqualTo(hidden);
       assertThat(detail.latestRound().number()).isEqualTo(2);

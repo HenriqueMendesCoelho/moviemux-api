@@ -1,6 +1,8 @@
 package com.moviemux.series.adapter.repository.postgres;
 
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 import com.moviemux.series.domain.exception.TvCollectionDeniedException;
 import com.moviemux.series.domain.model.TvCollections.*;
 import com.moviemux.series.domain.repository.TvScopeRatings;
@@ -17,9 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class TvScopeRatingsPostgresAdapter implements TvScopeRatings {
   private final NamedParameterJdbcTemplate jdbc;
+  private final AvatarAvailability avatarEnabled;
   private final TvCollectionAccess access;
-  public TvScopeRatingsPostgresAdapter(NamedParameterJdbcTemplate jdbc, TvCollectionAccess access) {
-    this.jdbc=jdbc; this.access=access;
+  public TvScopeRatingsPostgresAdapter(NamedParameterJdbcTemplate jdbc, TvCollectionAccess access,AvatarAvailability avatarEnabled) {
+    this.jdbc=jdbc; this.access=access;this.avatarEnabled=avatarEnabled;
   }
 
   // SQL identifiers and fragments are exclusively server-defined, never request-controlled.
@@ -71,15 +74,19 @@ public class TvScopeRatingsPostgresAdapter implements TvScopeRatings {
     if(!revealed(s))return new Reviews(false,List.of());
     var rows=jdbc.query("""
       select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score,
-       u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
+       u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
       from %s n join "user" u on u.id=n.user_id
       left join progression_account xp on xp.account_id=u.id
       left join progression_legacy_badge lb on lb.account_id=u.id
+      left join user_profile_avatar av on av.account_id=u.id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=u.id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,u.id)
+        and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
       where n.collection_id=:collection and n.entry_id=:entry %s
       order by n.created_at,n.user_id limit 300
       """.formatted(s.kind.rating,s.kind==Kind.SEASON?"and n.season_id=:season":""),s.p,
       (r,i)->new Review(r.getString("display_name"),r.getInt("score"),DisplayProgressionBadge.project(
-          r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy"))));
+          r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null));
     return new Reviews(true,rows);
   }
   @Override public void rate(Target target,int score) {

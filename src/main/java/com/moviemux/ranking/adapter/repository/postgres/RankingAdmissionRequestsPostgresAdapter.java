@@ -1,5 +1,7 @@
 package com.moviemux.ranking.adapter.repository.postgres;
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 
 import com.moviemux.ranking.domain.exception.RankingAccessDeniedException;
 import com.moviemux.ranking.domain.model.RankingAdmission;
@@ -17,7 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class RankingAdmissionRequestsPostgresAdapter implements RankingAdmissionRequests {
   private static final int MAX_PENDING=50;
   private final NamedParameterJdbcTemplate jdbc;
-  public RankingAdmissionRequestsPostgresAdapter(NamedParameterJdbcTemplate jdbc) { this.jdbc=jdbc; }
+  private final AvatarAvailability avatarEnabled;
+  public RankingAdmissionRequestsPostgresAdapter(NamedParameterJdbcTemplate jdbc,AvatarAvailability avatarEnabled) { this.jdbc=jdbc;this.avatarEnabled=avatarEnabled; }
 
   private record LockedRank(UUID owner,RankingAdmission admission,boolean unlisted) {}
   private LockedRank lock(UUID rank) {
@@ -104,14 +107,18 @@ public class RankingAdmissionRequestsPostgresAdapter implements RankingAdmission
     owner(rank,actor);
     return jdbc.query("""
         select q.request_id,case when position('@' in u.name)=0 then u.name else 'MovieMux' end as display_name,
-               q.requested_at,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
+               q.requested_at,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
         from ranking_admission_request q join "user" u on u.id=q.applicant_user_id
         left join progression_account xp on xp.account_id=u.id
         left join progression_legacy_badge lb on lb.account_id=u.id
+        left join user_profile_avatar av on av.account_id=u.id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=u.id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,u.id)
+        and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
         where q.ranking_id=:rank order by q.requested_at,q.request_id limit 50
-        """,Map.of("rank",rank),(r,i)->new Request(r.getObject("request_id",UUID.class),
+        """,Map.of("rank",rank,"actor",actor),(r,i)->new Request(r.getObject("request_id",UUID.class),
         r.getString("display_name"),r.getObject("requested_at",OffsetDateTime.class),
-        DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy"))));
+        DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null));
   }
 
   @Override public void decide(UUID rank,UUID actor,UUID request,boolean approve) {

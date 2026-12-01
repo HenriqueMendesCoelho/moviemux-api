@@ -4,6 +4,8 @@ import com.moviemux.friendship.domain.FriendshipFailure;
 import static com.moviemux.friendship.domain.FriendshipFailure.Reason.*;
 import com.moviemux.friendship.domain.FriendshipView.*;
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -18,7 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class FriendshipPostgres {
  private final NamedParameterJdbcTemplate jdbc;
  private final boolean tvEnabled;
- public FriendshipPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled){this.jdbc=jdbc;this.tvEnabled=tvEnabled;}
+ private final AvatarAvailability avatarEnabled;
+ public FriendshipPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled,AvatarAvailability avatarEnabled){this.jdbc=jdbc;this.tvEnabled=tvEnabled;this.avatarEnabled=avatarEnabled;}
  private static final String ELIGIBLE="""
  with eligible as (
    select peer.user_id,peer.membership_id,r.id scope_id,false tv
@@ -38,10 +41,14 @@ public class FriendshipPostgres {
    and (r.owner_user_id=peer.user_id or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=peer.user_id and g.capability='READ'))
  )
  """;
- private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy ";
+ private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version ";
  private static final String BADGES="""
  left join progression_account xp on xp.account_id=u.id
  left join progression_legacy_badge lb on lb.account_id=u.id
+ left join user_profile_avatar av on av.account_id=u.id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=u.id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,u.id)
+        and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
  """;
  private static final String ACTIVE_PAIR="""
  p.state='ACCEPTED' and not p.low_blocked and not p.high_blocked
@@ -85,11 +92,11 @@ public class FriendshipPostgres {
  private MapSqlParameterSource paging(UUID actor,UUID after,int limit){
    return new MapSqlParameterSource().addValue("actor",actor).addValue("after",after).addValue("size",limit+1).addValue("tvEnabled",tvEnabled);
  }
- private static Identity identity(ResultSet r)throws SQLException {
+ private Identity identity(ResultSet r,boolean photoAllowed)throws SQLException {
    String name=r.getString("display_name");
    var badge=DisplayProgressionBadge.project(name,r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy"));
    if(badge==null||name.codePoints().anyMatch(Character::isISOControl))return new Identity("MovieMux",null);
-   return new Identity(name,badge);
+   return new Identity(name,badge,photoAllowed&&avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),name):null);
  }
  @Transactional(readOnly=true)
  public Page<Candidate> candidates(UUID actor,UUID after,int limit){
@@ -109,7 +116,7 @@ public class FriendshipPostgres {
      """+BADGES+"""
      where (cast(:after as uuid) is null or d.membership_id>cast(:after as uuid))
      order by d.membership_id limit :size
-     """,paging(actor,after,limit),(r,i)->new Candidate(r.getObject("membership_id",UUID.class),identity(r)));
+     """,paging(actor,after,limit),(r,i)->new Candidate(r.getObject("membership_id",UUID.class),identity(r,true)));
    return new Page<>(rows.stream().limit(limit).toList(),rows.size()>limit?rows.get(limit-1).recipientId():null);
  }
  @Transactional(readOnly=true)
@@ -124,7 +131,7 @@ public class FriendshipPostgres {
    var rows=jdbc.query("select p.id,p.state_at,"+IDENTITY+" from friendship_pair p join \"user\" u on u.id="+PEER+
      " join user_statistics stats on stats.user_id=u.id and stats.consecutive_failed_login_attempts<10 "+BADGES+
      " where "+PARTY+" and "+condition+" and (cast(:after as uuid) is null or p.id>cast(:after as uuid)) order by p.id limit :size",
-     paging(actor,after,limit),(r,i)->new Friend(r.getObject("id",UUID.class),identity(r),r.getObject("state_at",OffsetDateTime.class)));
+     paging(actor,after,limit),(r,i)->new Friend(r.getObject("id",UUID.class),identity(r,view==View.FRIENDS),r.getObject("state_at",OffsetDateTime.class)));
    return new Page<>(rows.stream().limit(limit).toList(),rows.size()>limit?rows.get(limit-1).friendshipId():null);
  }
  private List<Scope> scopes(UUID actor,UUID handle){

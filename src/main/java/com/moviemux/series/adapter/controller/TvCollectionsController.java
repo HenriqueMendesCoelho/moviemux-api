@@ -83,9 +83,9 @@ public class TvCollectionsController {
     empty(request);collections.accept(id(collection),id(invitation),actor(user,principal));return empty(204);
   }
   @GetMapping("/{collection}/members")
-  public ResponseEntity<List<Member>> members(@PathVariable String collection,HttpServletRequest request,
+  public ResponseEntity<List<MemberPhoto>> members(@PathVariable String collection,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
-    empty(request);return ok(collections.members(id(collection),actor(user,principal)));
+    empty(request);return ok(collections.members(id(collection),actor(user,principal)).stream().map(MemberPhoto::from).toList());
   }
   @PutMapping("/{collection}/members/{membership}/capabilities")
   public ResponseEntity<Void> replace(@PathVariable String collection,@PathVariable String membership,HttpServletRequest request,

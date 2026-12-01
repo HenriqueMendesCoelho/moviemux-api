@@ -1,6 +1,9 @@
 package com.moviemux.series.adapter.controller;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.series.domain.model.TvCollections;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
@@ -8,6 +11,7 @@ import com.moviemux.series.domain.exception.TvCollectionDeniedException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.http.CacheControl;
@@ -51,6 +55,23 @@ final class TvCollectionHttp {
   static int score(JsonNode value){if(value==null||!value.isIntegralNumber()||!value.canConvertToInt()||value.intValue()<0||value.intValue()>10)throw new Invalid();return value.intValue();}
   static <T> ResponseEntity<T> ok(T body){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);}
   static ResponseEntity<Void> empty(int status){return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).build();}
+  record MemberPhoto(UUID membershipId,String displayName,boolean owned,Set<TvCollections.Capability> capabilities,
+      DisplayProgressionBadge progressionBadge,@JsonInclude(JsonInclude.Include.ALWAYS) String avatarUrl) {
+    static MemberPhoto from(TvCollections.Member member) {
+      return new MemberPhoto(member.membershipId(),member.displayName(),member.owned(),member.capabilities(),member.progressionBadge(),member.avatarUrl());
+    }
+  }
+  record ReviewPhoto(String displayName,int score,DisplayProgressionBadge progressionBadge,
+      @JsonInclude(JsonInclude.Include.ALWAYS) String avatarUrl) {
+    static ReviewPhoto from(TvCollections.Review review){
+      return new ReviewPhoto(review.displayName(),review.score(),review.progressionBadge(),review.avatarUrl());
+    }
+  }
+  record ReviewPhotos(boolean revealed,List<ReviewPhoto> reviews) {
+    static ReviewPhotos from(TvCollections.Reviews reviews) {
+      return new ReviewPhotos(reviews.revealed(),reviews.reviews().stream().map(ReviewPhoto::from).toList());
+    }
+  }
   record Paging(UUID after,int limit){}
   static Paging paging(HttpServletRequest request){
     readEmpty(request,Set.of("after","limit"));

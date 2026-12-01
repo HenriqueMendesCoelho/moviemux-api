@@ -1,5 +1,7 @@
 package com.moviemux.ranking.adapter.repository.postgres;
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 
 import com.moviemux.ranking.domain.exception.RankingAccessDeniedException;
 import com.moviemux.ranking.domain.model.RankingCapability;
@@ -23,11 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class RankingMembershipRosterPostgresAdapter implements RankingMembershipRoster {
   private final NamedParameterJdbcTemplate jdbc;
   private final ReplaceRankingMemberCapabilities existingReplacement;
+  private final AvatarAvailability avatarEnabled;
 
   public RankingMembershipRosterPostgresAdapter(NamedParameterJdbcTemplate jdbc,
-      ReplaceRankingMemberCapabilities existingReplacement) {
+      ReplaceRankingMemberCapabilities existingReplacement,AvatarAvailability avatarEnabled) {
     this.jdbc = jdbc;
-    this.existingReplacement = existingReplacement;
+    this.existingReplacement = existingReplacement;this.avatarEnabled=avatarEnabled;
   }
 
   @Override public List<RosterMember> find(UUID rankingId, UUID actorId, UUID after, int maxRows) {
@@ -48,11 +51,15 @@ public class RankingMembershipRosterPostgresAdapter implements RankingMembership
           where (cast(:after as uuid) is null or member.membership_id>cast(:after as uuid))
           order by member.membership_id limit :maxRows
         )
-        select page.membership_id,page.display_name,g.capability,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
+        select page.membership_id,page.display_name,g.capability,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
         from owner_scope scope
         left join page on page.ranking_id=scope.id
         left join progression_account xp on xp.account_id=page.user_id
         left join progression_legacy_badge lb on lb.account_id=page.user_id
+        left join user_profile_avatar av on av.account_id=page.user_id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=page.user_id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,page.user_id)
+        and blocked.high_id=greatest(:actor,page.user_id) and (blocked.low_blocked or blocked.high_blocked))
         left join ranking_membership_grant g on g.ranking_id=scope.id and g.user_id=page.user_id
         order by page.membership_id,g.capability
         """,new MapSqlParameterSource().addValue("rank",rankingId).addValue("actor",actorId)
@@ -65,13 +72,14 @@ public class RankingMembershipRosterPostgresAdapter implements RankingMembership
         if (membership == null) break; // Proven owner, zero matching members.
         String display = safeDisplay(rows.getString("display_name"));
         var badge = DisplayProgressionBadge.project(display,rows.getBigDecimal("badge_xp"),rows.getBoolean("badge_legacy"));
+        String avatar=avatarEnabled.enabled()?AvatarPath.of(rows.getObject("avatar_version",UUID.class),display):null;
         var grants = EnumSet.noneOf(RankingCapability.class);
         do {
           var grant = rows.getString("capability");
           if (grant != null) grants.add(RankingCapability.valueOf(grant));
           more = rows.next();
         } while (more && membership.equals(rows.getObject("membership_id", UUID.class)));
-        result.add(new RosterMember(membership, display, grants,badge));
+        result.add(new RosterMember(membership, display, grants,badge,avatar));
       }
       return List.copyOf(result);
     });

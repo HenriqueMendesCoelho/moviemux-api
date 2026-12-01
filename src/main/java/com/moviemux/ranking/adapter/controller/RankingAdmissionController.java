@@ -72,7 +72,7 @@ public class RankingAdmissionController {
   @GetMapping("/waitlist")
   public ResponseEntity<List<RequestResponse>> list(@PathVariable String rankingId,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID id,@AuthenticationPrincipal UserDetails principal) {
-    empty(request);return ok(admission.list(uuid(rankingId),actor(id,principal).userId()).stream().map(r->new RequestResponse(r.requestId(),r.displayName(),r.requestedAt(),r.progressionBadge())).toList());
+    empty(request);return ok(admission.list(uuid(rankingId),actor(id,principal).userId()).stream().map(r->new RequestResponse(r.requestId(),r.displayName(),r.requestedAt(),r.progressionBadge(),r.avatarUrl())).toList());
   }
   @PostMapping("/waitlist/{requestId}/{decision:approve|reject}")
   public ResponseEntity<Void> decide(@PathVariable String rankingId,@PathVariable String requestId,@PathVariable String decision,
@@ -92,7 +92,7 @@ public class RankingAdmissionController {
     return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
   }
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record RequestResponse(UUID requestId,String displayName,OffsetDateTime requestedAt,DisplayProgressionBadge progressionBadge) {}
+  public record RequestResponse(UUID requestId,String displayName,OffsetDateTime requestedAt,DisplayProgressionBadge progressionBadge,String avatarUrl) {}
   private record EmailBody(@Email @NotBlank String email) {}
   private static RankingActor actor(UUID id,UserDetails p) {
     if (id==null||p==null||!p.isEnabled()||!p.isAccountNonLocked()||!p.isAccountNonExpired()||!p.isCredentialsNonExpired())

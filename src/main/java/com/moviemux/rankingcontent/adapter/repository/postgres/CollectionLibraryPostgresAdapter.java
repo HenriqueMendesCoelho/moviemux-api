@@ -1,5 +1,7 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 
 import com.moviemux.rankingcontent.domain.model.CollectionLibraryView.*;
 import com.moviemux.rankingcontent.domain.port.CollectionLibrary;
@@ -14,7 +16,10 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
   private final NamedParameterJdbcTemplate jdbc;
-  public CollectionLibraryPostgresAdapter(NamedParameterJdbcTemplate jdbc){this.jdbc=jdbc;}
+  private final AvatarAvailability avatarEnabled;
+  @org.springframework.beans.factory.annotation.Autowired
+  public CollectionLibraryPostgresAdapter(NamedParameterJdbcTemplate jdbc,AvatarAvailability avatarEnabled){this.jdbc=jdbc;this.avatarEnabled=avatarEnabled;}
+  public CollectionLibraryPostgresAdapter(NamedParameterJdbcTemplate jdbc){this(jdbc,()->false);}
   private static final String ALLOWED="""
       select r.id from ranking r join ranking_membership m on m.ranking_id=r.id and m.user_id=:actor and m.active
       join user_statistics s on s.user_id=m.user_id and s.consecutive_failed_login_attempts<10
@@ -123,16 +128,20 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
     var creator=jdbc.query("""
         select coalesce(m.membership_id,a.deleted_public_code) public_code,
           case when position('@' in u.name)=0 then u.name end display_name,
-          a.account_id is null deleted,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
+          a.account_id is null deleted,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
         from ranking_movie_entry e
         join ranking_author_identity a on a.ranking_id=e.ranking_id and a.author_id=e.added_by_author_id
         left join "user" u on u.id=a.account_id
         left join progression_account xp on xp.account_id=u.id
         left join progression_legacy_badge lb on lb.account_id=u.id
+        left join user_profile_avatar av on av.account_id=u.id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=u.id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,u.id)
+        and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
         left join ranking_membership m on m.ranking_id=a.ranking_id and m.user_id=a.account_id
         where e.ranking_id=:collection and e.entry_id=:entry and e.removed_at is null
         """,params,(rs,n)->new AddedBy(rs.getString("display_name"),rs.getObject("public_code",UUID.class),
-          rs.getBoolean("deleted"),DisplayProgressionBadge.project(rs.getString("display_name"),rs.getBigDecimal("badge_xp"),rs.getBoolean("badge_legacy")))).stream().findFirst().orElse(new AddedBy(null,null,false,null));
+          rs.getBoolean("deleted"),DisplayProgressionBadge.project(rs.getString("display_name"),rs.getBigDecimal("badge_xp"),rs.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(rs.getObject("avatar_version",UUID.class),rs.getString("display_name")):null)).stream().findFirst().orElse(new AddedBy(null,null,false,null,null));
     boolean canEdit=Boolean.TRUE.equals(jdbc.queryForObject("""
         select exists(select 1 from ranking_movie_entry e join ranking r on r.id=e.ranking_id
           left join ranking_author_identity a on a.ranking_id=e.ranking_id and a.author_id=e.added_by_author_id
@@ -141,7 +150,7 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
               select 1 from ranking_membership_grant g where g.ranking_id=:collection and g.user_id=:actor and g.capability='ADD_ENTRY'))))
         """,params,Boolean.class));
     return Optional.of(new Detail(f.film(),f.description(),f.director(),f.imdbId(),f.portugueseUrlTrailer(),
-        f.englishUrlTrailer(),genres,repeat,latest,creator.displayName(),creator.publicCode(),creator.deleted(),f.entryDescription(),canEdit,creator.badge()));
+        f.englishUrlTrailer(),genres,repeat,latest,creator.displayName(),creator.publicCode(),creator.deleted(),f.entryDescription(),canEdit,creator.badge(),creator.avatarUrl()));
   }
   @Override public Optional<RoundPage> rounds(UUID collection,UUID actor,UUID entry,Long before,int limit){
     var params=scope(collection,actor);params.put("entry",entry);params.put("before",before);params.put("maxRows",limit+1);
@@ -154,7 +163,7 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
     Long next=items.size()>limit?items.get(limit-1).number():null;
     return Optional.of(new RoundPage(items.subList(0,Math.min(limit,items.size())),next));
   }
-  private record AddedBy(String displayName,UUID publicCode,boolean deleted,DisplayProgressionBadge badge) {}
+  private record AddedBy(String displayName,UUID publicCode,boolean deleted,DisplayProgressionBadge badge,String avatarUrl) {}
   private Genre genre(ResultSet rs)throws SQLException{
     return new Genre(rs.getLong("id"),rs.getString("name"),rs.getObject("tmdb_id",Long.class));
   }

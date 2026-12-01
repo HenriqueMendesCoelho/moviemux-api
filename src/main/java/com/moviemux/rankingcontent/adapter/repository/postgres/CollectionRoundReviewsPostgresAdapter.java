@@ -1,5 +1,7 @@
 package com.moviemux.rankingcontent.adapter.repository.postgres;
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 import com.moviemux.rankingcontent.domain.model.CollectionRoundReviews;
 import com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Review;
 import com.moviemux.rankingcontent.domain.port.ReadCollectionRoundReviews;
@@ -12,7 +14,10 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoundReviews {
  private final NamedParameterJdbcTemplate jdbc;
- public CollectionRoundReviewsPostgresAdapter(NamedParameterJdbcTemplate jdbc){this.jdbc=jdbc;}
+ private final AvatarAvailability avatarEnabled;
+ @org.springframework.beans.factory.annotation.Autowired
+ public CollectionRoundReviewsPostgresAdapter(NamedParameterJdbcTemplate jdbc,AvatarAvailability avatarEnabled){this.jdbc=jdbc;this.avatarEnabled=avatarEnabled;}
+ public CollectionRoundReviewsPostgresAdapter(NamedParameterJdbcTemplate jdbc){this(jdbc,()->false);}
  @Override public Optional<CollectionRoundReviews> find(UUID collection,UUID actor,UUID entry,UUID round,int page,int size,CollectionRoundReviews.Order order){
   String sorting=switch(order){
    case NAME_ASC -> "lower(display_name) asc nulls last,public_code";
@@ -33,12 +38,16 @@ public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoun
     ), rows as (
       select coalesce(m.membership_id,a.deleted_public_code) public_code,
         case when position('@' in u.name)=0 then u.name end display_name,
-        a.account_id is null deleted,coalesce(a.account_id=:actor,false) own,n.score,n.created_at,n.updated_at,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy
+        a.account_id is null deleted,coalesce(a.account_id=:actor,false) own,n.score,n.created_at,n.updated_at,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
       from eligible t join ranking_movie_rating n on n.ranking_id=t.ranking_id and n.round_id=t.round_id and t.revealed is true
       join ranking_author_identity a on a.ranking_id=n.ranking_id and a.author_id=n.author_id
       left join "user" u on u.id=a.account_id
       left join progression_account xp on xp.account_id=u.id
       left join progression_legacy_badge lb on lb.account_id=u.id
+      left join user_profile_avatar av on av.account_id=u.id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=u.id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,u.id)
+        and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
       left join ranking_membership m on m.ranking_id=a.ranking_id and m.user_id=a.account_id
     ), page as (
       select *,row_number() over(order by %1$s) ordinal from rows order by %1$s limit :size offset :offset
@@ -54,7 +63,7 @@ public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoun
         UUID code=rs.getObject("public_code",UUID.class);
         if(code!=null)items.add(new Review(code,rs.getString("display_name"),rs.getBoolean("deleted"),rs.getBoolean("own"),
           rs.getObject("score",Integer.class),rs.getObject("created_at",OffsetDateTime.class),rs.getObject("updated_at",OffsetDateTime.class),
-          DisplayProgressionBadge.project(rs.getString("display_name"),rs.getBigDecimal("badge_xp"),rs.getBoolean("badge_legacy"))));
+          DisplayProgressionBadge.project(rs.getString("display_name"),rs.getBigDecimal("badge_xp"),rs.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(rs.getObject("avatar_version",UUID.class),rs.getString("display_name")):null));
       }while(rs.next());
       return Optional.of(new CollectionRoundReviews(id,revealed,items,total));
     });

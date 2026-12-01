@@ -53,7 +53,7 @@ public class RecommendationController {
    UUID current=actor(id,p);query(req,Set.of("limit","after"));
    var page=store.recipients(current,after(req),limit(req));
    return ok(new PageResponse<>(page.items().stream().map(x->new RecipientResponse(x.recipientId(),
-       x.identity().displayName(),null,x.identity().progressionBadge())).toList(),page.nextCursor()));
+       x.identity().displayName(),x.identity().avatarUrl(),x.identity().progressionBadge())).toList(),page.nextCursor()));
  }
  @GetMapping
  public ResponseEntity<PageResponse<ItemResponse>> list(HttpServletRequest req,
@@ -98,7 +98,7 @@ public class RecommendationController {
  }
  private static ItemResponse item(Item item){
    var peer=item.counterpart();var card=item.card();
-   return new ItemResponse(item.recommendationId(),item.direction(),new IdentityResponse(peer.displayName(),null,peer.progressionBadge()),
+   return new ItemResponse(item.recommendationId(),item.direction(),new IdentityResponse(peer.displayName(),peer.avatarUrl(),peer.progressionBadge()),
       card.mediaType(),card.tmdbId(),card.title(),card.posterPath(),card.message(),item.createdAt(),item.unread(),item.response(),item.respondedAt());
  }
  private static void query(HttpServletRequest req,Set<String> allowed){

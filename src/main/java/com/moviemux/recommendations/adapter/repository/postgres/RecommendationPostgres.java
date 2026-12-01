@@ -1,6 +1,8 @@
 package com.moviemux.recommendations.adapter.repository.postgres;
 
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
+import com.moviemux.avatar.domain.AvatarPath;
+import com.moviemux.avatar.domain.AvatarAvailability;
 import com.moviemux.recommendations.adapter.realtime.RecommendationRealtimeInvalidations;
 import com.moviemux.friendship.adapter.repository.postgres.FriendshipPostgres;
 import com.moviemux.friendship.domain.FriendshipFailure;
@@ -22,15 +24,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecommendationPostgres {
  private final NamedParameterJdbcTemplate jdbc;
  private final boolean tvEnabled;
+ private final AvatarAvailability avatarEnabled;
  private final FriendshipPostgres friendships;
  private final RecommendationRealtimeInvalidations realtime;
- public RecommendationPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled, FriendshipPostgres friendships,RecommendationRealtimeInvalidations realtime){
-   this.jdbc=jdbc;this.tvEnabled=tvEnabled;this.friendships=friendships;this.realtime=realtime;
+ public RecommendationPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled, FriendshipPostgres friendships,RecommendationRealtimeInvalidations realtime,AvatarAvailability avatarEnabled){
+   this.jdbc=jdbc;this.tvEnabled=tvEnabled;this.friendships=friendships;this.realtime=realtime;this.avatarEnabled=avatarEnabled;
  }
- private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy ";
+ private static final String IDENTITY="u.name display_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version ";
  private static final String BADGE_JOINS="""
  left join progression_account xp on xp.account_id=u.id
  left join progression_legacy_badge lb on lb.account_id=u.id
+ left join user_profile_avatar av on av.account_id=u.id
+      and exists(select 1 from user_statistics avatar_status where avatar_status.user_id=u.id and avatar_status.consecutive_failed_login_attempts<10)
+      and not exists(select 1 from friendship_pair blocked where blocked.low_id=least(:actor,u.id)
+        and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
  """;
  private static final String ITEMS="""
  select m.*,case when m.recipient_id=:actor then 'INCOMING' else 'OUTGOING' end direction,
@@ -53,7 +60,7 @@ public class RecommendationPostgres {
    try{
      var page=friendships.list(actor,View.FRIENDS,after,limit);
      return new Page<>(page.items().stream().map(x->new Recipient(x.friendshipId(),
-         new Identity(x.identity().displayName(),x.identity().progressionBadge()))).toList(),page.nextCursor());
+         new Identity(x.identity().displayName(),x.identity().progressionBadge(),x.identity().avatarUrl()))).toList(),page.nextCursor());
    }catch(FriendshipFailure denied){throw new RecommendationFailure(NOT_FOUND);}
  }
  @Transactional(readOnly=true)
@@ -136,13 +143,13 @@ public class RecommendationPostgres {
    return jdbc.query(ITEMS+" where m.id=:id and (m.sender_id=:actor or m.recipient_id=:actor)",
        Map.of("actor",actor,"id",id),(r,n)->item(r)).stream().findFirst().orElseThrow(()->new RecommendationFailure(NOT_FOUND));
  }
- private static Identity identity(ResultSet r)throws SQLException{
+ private Identity identity(ResultSet r)throws SQLException{
    String name=r.getString("display_name");
    var badge=DisplayProgressionBadge.project(name,r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy"));
    if(badge==null || name.codePoints().anyMatch(Character::isISOControl))return new Identity("MovieMux",null);
-   return new Identity(name,badge);
+   return new Identity(name,badge,avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),name):null);
  }
- private static Item item(ResultSet r)throws SQLException{
+ private Item item(ResultSet r)throws SQLException{
    return new Item(r.getObject("id",UUID.class),Direction.valueOf(r.getString("direction")),identity(r),
      new Card(MediaType.valueOf(r.getString("media_type")),r.getInt("tmdb_id"),r.getString("title"),r.getString("poster_path"),r.getString("message")),
      r.getObject("created_at",OffsetDateTime.class),r.getBoolean("unread"),r.getString("response"),r.getObject("responded_at",OffsetDateTime.class));

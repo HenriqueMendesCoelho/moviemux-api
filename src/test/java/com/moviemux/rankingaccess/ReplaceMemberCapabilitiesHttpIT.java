@@ -275,7 +275,7 @@ class ReplaceMemberCapabilitiesHttpIT {
     assertThat(canonical.body().required("next_cursor").isNull()).isTrue();
     var ids=new ArrayList<String>();
     canonical.body().required("items").forEach(row->{
-      assertThat(fields(row)).containsExactlyInAnyOrder("membership_id","display_name","capabilities","progression_badge");
+      assertThat(fields(row)).containsExactlyInAnyOrder("membership_id","display_name","capabilities","progression_badge","avatar_url");
       ids.add(row.required("membership_id").asText());
     });
     UUID local=membershipHandle(rank,member), blockedHandle=membershipHandle(rank,blocked);

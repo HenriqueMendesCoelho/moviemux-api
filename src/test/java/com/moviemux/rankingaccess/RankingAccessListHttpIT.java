@@ -2898,7 +2898,7 @@ class RankingAccessListHttpIT {
     assertThat(admissionRequest(outsider,"GET",rank,"/waitlist",null).statusCode()).isEqualTo(404);
     var list=JSON.readTree(admissionRequest(owner,"GET",rank,"/waitlist",null).body());
     assertThat(list.size()).isEqualTo(1);
-    var first=list.get(0);assertThat(fields(first)).containsExactlyInAnyOrder("request_id","display_name","requested_at","progression_badge");
+    var first=list.get(0);assertThat(fields(first)).containsExactlyInAnyOrder("request_id","display_name","requested_at","progression_badge","avatar_url");
     assertThat(first.required("progression_badge").required("highest_level_badge").isNull()).isTrue();
     assertThat(first.required("progression_badge").required("legacy_badge").asBoolean()).isFalse();
     String req=first.get("request_id").asText();

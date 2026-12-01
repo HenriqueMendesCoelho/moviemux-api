@@ -9,7 +9,7 @@ public final class RecommendationView {
   private RecommendationView(){}
   public enum Direction { INCOMING, OUTGOING }
   public enum MediaType { MOVIE, TV }
-  public record Identity(String displayName,DisplayProgressionBadge progressionBadge) {}
+  public record Identity(String displayName,DisplayProgressionBadge progressionBadge,String avatarUrl) {public Identity(String displayName,DisplayProgressionBadge progressionBadge){this(displayName,progressionBadge,null);}}
   public record Recipient(UUID recipientId,Identity identity) {}
   public record Card(MediaType mediaType,int tmdbId,String title,String posterPath,String message) {}
   public record Item(UUID recommendationId,Direction direction,Identity counterpart,Card card,

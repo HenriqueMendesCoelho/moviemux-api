@@ -10,7 +10,8 @@ public interface RankingAdmissionRequests {
   record Settings(RankingAdmission admission,int pendingCount) {}
   enum State { MEMBER, PENDING, NONE }
   record Discovery(RankingAdmission admission,State state) {}
-  record Request(UUID requestId,String displayName,OffsetDateTime requestedAt,DisplayProgressionBadge progressionBadge) {
+  record Request(UUID requestId,String displayName,OffsetDateTime requestedAt,DisplayProgressionBadge progressionBadge,String avatarUrl) {
+    public Request(UUID requestId,String displayName,OffsetDateTime requestedAt,DisplayProgressionBadge progressionBadge){this(requestId,displayName,requestedAt,progressionBadge,null);}
     public Request(UUID requestId,String displayName,OffsetDateTime requestedAt){this(requestId,displayName,requestedAt,null);}
   }
   Settings settings(UUID rank,UUID actor);

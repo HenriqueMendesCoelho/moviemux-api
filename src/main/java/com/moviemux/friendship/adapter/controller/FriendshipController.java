@@ -64,7 +64,7 @@ public class FriendshipController {
     @AuthenticationPrincipal(expression="userid") UUID actor,@AuthenticationPrincipal UserDetails principal){
    UUID current=actor(actor,principal);query(req,Set.of("limit","after"));
    var p=store.candidates(current,after(req),limit(req));
-   return ok(new PageResponse<>(p.items().stream().map(x->new CandidateResponse(x.recipientId(),x.identity().displayName(),null,x.identity().progressionBadge())).toList(),p.nextCursor()));
+   return ok(new PageResponse<>(p.items().stream().map(x->new CandidateResponse(x.recipientId(),x.identity().displayName(),x.identity().avatarUrl(),x.identity().progressionBadge())).toList(),p.nextCursor()));
  }
  @GetMapping
  public ResponseEntity<PageResponse<FriendResponse>> list(HttpServletRequest req,
@@ -74,7 +74,7 @@ public class FriendshipController {
    try{view=View.valueOf(Objects.requireNonNull(req.getParameter("view")));}
    catch(IllegalArgumentException|NullPointerException invalid){throw fail(INVALID_REQUEST);}
    var p=store.list(current,view,after(req),limit(req));
-   return ok(new PageResponse<>(p.items().stream().map(x->new FriendResponse(x.friendshipId(),x.identity().displayName(),null,x.identity().progressionBadge(),x.createdAt())).toList(),p.nextCursor()));
+   return ok(new PageResponse<>(p.items().stream().map(x->new FriendResponse(x.friendshipId(),x.identity().displayName(),x.identity().avatarUrl(),x.identity().progressionBadge(),x.createdAt())).toList(),p.nextCursor()));
  }
  @PostMapping("/requests")
  public ResponseEntity<RequestReceipt> request(HttpServletRequest req,

@@ -22,12 +22,12 @@ public final class CollectionLibraryHttpDto {
  @JsonInclude(JsonInclude.Include.ALWAYS)
  public record Detail(Card film,String description,String director,String imdbId,String portugueseUrlTrailer,
      String englishUrlTrailer,List<Genre> genres,boolean repeatRoundsEnabled,Round latestRound,
-     String addedByDisplayName,UUID addedByPublicCode,boolean addedByDeleted,String entryDescription,boolean canEditEntryDescription,DisplayProgressionBadge addedByProgressionBadge){}
+     String addedByDisplayName,UUID addedByPublicCode,boolean addedByDeleted,String entryDescription,boolean canEditEntryDescription,DisplayProgressionBadge addedByProgressionBadge,String addedByAvatarUrl){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
  public record RoundPage(List<Round> items,Long nextCursor){}
  public static Page page(CollectionLibraryView.Page x){return new Page(x.items().stream().map(CollectionLibraryHttpDto::card).toList(),x.total(),x.genres().stream().map(CollectionLibraryHttpDto::genre).toList());}
  public static Detail detail(CollectionLibraryView.Detail x){return new Detail(card(x.film()),x.description(),x.director(),x.imdbId(),
-     x.portugueseUrlTrailer(),x.englishUrlTrailer(),x.genres().stream().map(CollectionLibraryHttpDto::genre).toList(),x.repeatRoundsEnabled(),x.latestRound()==null?null:round(x.latestRound()), x.addedByDisplayName(),x.addedByPublicCode(),x.addedByDeleted(),x.entryDescription(),x.canEditEntryDescription(),x.addedByProgressionBadge());}
+     x.portugueseUrlTrailer(),x.englishUrlTrailer(),x.genres().stream().map(CollectionLibraryHttpDto::genre).toList(),x.repeatRoundsEnabled(),x.latestRound()==null?null:round(x.latestRound()), x.addedByDisplayName(),x.addedByPublicCode(),x.addedByDeleted(),x.entryDescription(),x.canEditEntryDescription(),x.addedByProgressionBadge(),x.addedByAvatarUrl());}
  public static RoundPage rounds(CollectionLibraryView.RoundPage x){return new RoundPage(x.items().stream().map(CollectionLibraryHttpDto::round).toList(),x.nextCursor());}
  private static Card card(CollectionLibraryView.Card x){return new Card(x.entryId(),x.movieId(),x.tmdbId(),x.originalTitle(),x.englishTitle(),x.portugueseTitle(),x.urlImage(),x.releaseDate(),x.runtime(),x.createdAt(),x.ratingTotal(),x.ratingVotes(),x.partial(),x.roundCount());}
  private static Genre genre(CollectionLibraryView.Genre x){return new Genre(x.id(),x.name(),x.tmdbId());}

@@ -70,9 +70,9 @@ public class TvCollectionContentController {
     empty(request);return ok(EpisodeDetailResponse.from(content.episode(id(collection),id(entry),id(episode),actor(user,principal))));
   }
   @GetMapping("/{entry}/episodes/{episode}/reviews")
-  public ResponseEntity<Reviews> reviews(@PathVariable String collection,@PathVariable String entry,@PathVariable String episode,
+  public ResponseEntity<ReviewPhotos> reviews(@PathVariable String collection,@PathVariable String entry,@PathVariable String episode,
       HttpServletRequest request,@AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
-    empty(request);return ok(content.reviews(id(collection),id(entry),id(episode),actor(user,principal)));
+    empty(request);return ok(ReviewPhotos.from(content.reviews(id(collection),id(entry),id(episode),actor(user,principal))));
   }
   @PutMapping("/{entry}/episodes/{episode}/rating/me")
   public ResponseEntity<Rating> rate(@PathVariable String collection,@PathVariable String entry,@PathVariable String episode,

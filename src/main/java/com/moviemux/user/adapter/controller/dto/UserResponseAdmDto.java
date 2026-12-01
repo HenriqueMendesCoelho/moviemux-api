@@ -21,6 +21,8 @@ public class UserResponseAdmDto {
   private StatisticsResponseAdmDto statistics;
   private OffsetDateTime createdAt;
   private OffsetDateTime updatedAt;
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+  private String avatarUrl;
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private DisplayProgressionBadge progressionBadge;
 
