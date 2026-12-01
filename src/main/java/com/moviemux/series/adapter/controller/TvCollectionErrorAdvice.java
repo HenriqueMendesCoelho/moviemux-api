@@ -15,7 +15,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.*;
 
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes={TvCollectionsController.class,TvCollectionContentController.class})
+@RestControllerAdvice(assignableTypes={TvCollectionsController.class,TvCollectionContentController.class,TvScopeRatingController.class})
 public class TvCollectionErrorAdvice {
   @ExceptionHandler(TvCollectionHttp.Invalid.class)
   public ResponseEntity<Map<String,String>> invalid(){return error(HttpStatus.BAD_REQUEST,"tv.invalid_collection_request");}

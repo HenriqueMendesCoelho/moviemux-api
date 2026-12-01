@@ -1078,3 +1078,17 @@ friendship backfill, no XP. New recipient handles are opaque friendship IDs.
 TV_ENABLED controls only TV peer discovery and new TV media, not previously
 accepted friendships. V36 grants SELECT INSERT UPDATE on friendship_pair and
 SELECT INSERT on friendship_request_event to moviemux_runtime; no DDL/DELETE.
+
+### Independent television opinions (V37)
+
+A series entry, its canonical seasons and individual episodes have separate own
+integer scores (0–10) and manually revealed peer reviews. Zero is not absence.
+The series scope exposes GET `/tv/collections/{collection}/entries/{entry}/rating`,
+GET `/reviews`, PUT `/rating/me` and POST `/reveal` under that entry.
+Season equivalents are under `/seasons/{season}`, with GET detail at that path.
+Each operation requires current collection capabilities; a reveal concerns only
+its selected scope. Until reveal, peer reviews and counts remain hidden.
+No XP is granted for series or season ratings. Episode policy is unchanged.
+V37 adds four isolated tables with SELECT/INSERT/UPDATE for
+`moviemux_runtime`, without changing previous episode rows or backfilling scores.
+`TV_ENABLED` remains false by default.

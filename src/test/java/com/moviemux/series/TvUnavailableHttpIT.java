@@ -111,6 +111,14 @@ class TvUnavailableHttpIT {
     expect(owner,"POST",TV,"{\"name\":\"No new TV\",\"admission\":\"OPEN\"}",404);
     expect(owner,"POST",base+"/entries/tmdb","{\"tmdb_id\":123}",404);
     expect(televisionPeer,"POST",base+"/join",null,404);
+    String entry=base+"/entries/"+UUID.randomUUID(),season=entry+"/seasons/"+UUID.randomUUID();
+    for(String path:List.of(entry+"/rating",entry+"/reviews",season,season+"/reviews"))
+      expect(owner,"GET",path,null,404);
+    for(String path:List.of(entry,season)){
+      expect(owner,"PUT",path+"/rating/me","{\"score\":0}",404);
+      expect(owner,"POST",path+"/reveal",null,404);
+    }
+
     assertThat(KIT_CALLS.get()).isZero();
     assertThat(jdbc.queryForObject("select count(*) from tv_collection",Integer.class)).isEqualTo(1);
     assertThat(jdbc.queryForObject("select count(*) from tv_collection_entry",Integer.class)).isZero();

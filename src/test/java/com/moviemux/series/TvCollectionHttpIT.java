@@ -211,6 +211,82 @@ class TvCollectionHttpIT {
     expect(owner,"GET",otherBase+"/entries/"+entry+"/episodes/"+ep,null,404); // old entry in new collection
   }
 
+  @Test void seriesSeasonEpisodeOpinionsHaveIndependentManualDisclosureAndNoNewXp()throws Exception{
+    var owner=account(true);var member=account(false);var outsider=account(true);
+    String rank=create(owner,"Independent","OPEN"),base=TV+"/"+rank;
+    expect(member,"POST",base+"/join",null,204);
+    String entry=attachment(owner,rank),series=base+"/entries/"+entry;
+    String seasonId=expect(member,"GET",series+"/seasons",null,200).get(0).get("season_id").asText();
+    String season=series+"/seasons/"+seasonId;
+    expect(owner,"POST",season+"/sync",null,204);
+    String ep=expect(member,"GET",season+"/episodes",null,200).get(0).get("episode_id").asText();
+    String episode=series+"/episodes/"+ep;
+    assertThat(expect(member,"GET",series+"/rating",null,200).get("own_score").isNull()).isTrue();
+    assertThat(expect(member,"GET",season,null,200).get("own_score").isNull()).isTrue();
+    assertThat(expect(owner,"PUT",series+"/rating/me","{\"score\":8}",200).get("entry_id").asText()).isEqualTo(entry);
+    assertThat(expect(member,"PUT",series+"/rating/me","{\"score\":0}",200).get("score").asInt()).isZero();
+    assertThat(expect(member,"PUT",season+"/rating/me","{\"score\":6}",200).get("season_id").asText()).isEqualTo(seasonId);
+    expect(owner,"PUT",season+"/rating/me","{\"score\":4}",200);
+    expect(member,"PUT",episode+"/rating/me","{\"score\":3}",200);
+    var at=jdbc.queryForObject("select updated_at from tv_series_rating where user_id=?",java.time.OffsetDateTime.class,member.id());
+    expect(member,"PUT",series+"/rating/me","{\"score\":0}",200);
+    assertThat(jdbc.queryForObject("select updated_at from tv_series_rating where user_id=?",java.time.OffsetDateTime.class,member.id())).isEqualTo(at);
+    expect(member,"PUT",series+"/rating/me","{\"score\":11}",400);
+    expect(member,"PUT",season+"/rating/me","{\"score\":1.5}",400);
+    expect(member,"PUT",season+"/rating/me","{\"score\":1,\"user_id\":\"x\"}",400);
+    expect(outsider,"GET",series+"/rating",null,404);
+    expect(outsider,"GET",season+"/reviews",null,404);
+    expect(member,"POST",series+"/reveal",null,404);
+    expect(member,"POST",season+"/reveal",null,404);
+    expect(owner,"POST",episode+"/reveal",null,200);
+    for(String detail:List.of(series+"/rating",season)){
+      var hidden=expect(member,"GET",detail,null,200);
+      assertThat(hidden.get("revealed").asBoolean()).isFalse();
+      for(String field:List.of("review_count","total_score","average_rating"))assertThat(hidden.get(field).isNull()).isTrue();
+    }
+    assertThat(expect(member,"GET",series+"/rating",null,200).get("own_score").asInt()).isZero();
+    assertThat(expect(member,"GET",season,null,200).get("own_score").asInt()).isEqualTo(6);
+    assertThat(expect(member,"GET",episode,null,200).get("own_score").asInt()).isEqualTo(3);
+    assertThat(expect(member,"GET",series+"/reviews",null,200).get("reviews").size()).isZero();
+    assertThat(expect(member,"GET",season+"/reviews",null,200).get("reviews").size()).isZero();
+    expect(owner,"POST",series+"/reveal",null,200);expect(owner,"POST",series+"/reveal",null,200);
+    var seriesShown=expect(member,"GET",series+"/rating",null,200);
+    assertThat(seriesShown.get("review_count").asInt()).isEqualTo(2);
+    assertThat(seriesShown.get("total_score").asInt()).isEqualTo(8);
+    assertThat(seriesShown.get("average_rating").asDouble()).isEqualTo(4.0);
+    assertThat(expect(member,"GET",series+"/reviews",null,200).get("reviews").size()).isEqualTo(2);
+    assertThat(expect(member,"GET",season,null,200).get("revealed").asBoolean()).isFalse();
+    String handle=null;for(var row:expect(owner,"GET",base+"/members",null,200))if(!row.get("owned").asBoolean())handle=row.get("membership_id").asText();
+    assertThat(handle).isNotNull();
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"ADD_ENTRY\",\"REVEAL_OWN_ENTRY\"]}",204);
+    expect(member,"POST",season+"/reveal",null,404);
+    String otherEntry=expect(member,"POST",base+"/entries/tmdb","{\"tmdb_id\":124}",201).get("entry_id").asText();
+    String other=base+"/entries/"+otherEntry;
+    String otherSeason=other+"/seasons/"+expect(member,"GET",other+"/seasons",null,200).get(0).get("season_id").asText();
+    expect(member,"GET",other+"/seasons/"+seasonId,null,404);
+    expect(member,"PUT",other+"/seasons/"+seasonId+"/rating/me","{\"score\":10}",404);
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"ADD_ENTRY\"]}",204);
+    expect(member,"POST",other+"/reveal",null,404);expect(member,"POST",otherSeason+"/reveal",null,404);
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\",\"RATE_OWN\",\"REVEAL_ENTRY\"]}",204);
+    expect(member,"POST",season+"/reveal",null,200);expect(member,"POST",season+"/reveal",null,200);
+    assertThat(expect(member,"GET",season,null,200).get("average_rating").asDouble()).isEqualTo(5.0);
+    assertThat(expect(member,"GET",season+"/reviews",null,200).get("reviews").size()).isEqualTo(2);
+    expect(owner,"PUT",base+"/members/"+handle+"/capabilities","{\"capabilities\":[\"READ\"]}",204);
+    expect(member,"PUT",season+"/rating/me","{\"score\":10}",404);
+    expect(member,"POST",season+"/reveal",null,404);
+    String next=create(owner,"Second Collection","OPEN"),nextBase=TV+"/"+next;
+    expect(member,"POST",nextBase+"/join",null,204);
+    String nextEntry=attachment(owner,next),nextSeries=nextBase+"/entries/"+nextEntry;
+    assertThat(expect(member,"GET",nextSeries+"/rating",null,200).get("own_score").isNull()).isTrue();
+    assertThat(expect(member,"GET",nextSeries+"/seasons/"+seasonId,null,200).get("revealed").asBoolean()).isFalse();
+    expect(member,"GET",nextBase+"/entries/"+entry+"/rating",null,404);
+    assertThat(jdbc.queryForObject("select xp_units from progression_account where account_id=?",Long.class,member.id())).isEqualTo(30L);
+    assertThat(jdbc.queryForObject("select count(*) from progression_claim",Long.class)).isEqualTo(1L);
+    assertThat(jdbc.queryForObject("select count(*) from tv_series_rating",Long.class)).isEqualTo(2L);
+    assertThat(jdbc.queryForObject("select count(*) from tv_season_rating",Long.class)).isEqualTo(2L);
+    assertThat(KIT_CALLS.get()).isEqualTo(3);
+  }
+
   @Test void ownedQuotaIsSharedAcrossFilmAndTvModes()throws Exception{
     var first=account(false);var second=account(false);
     create(first,"One TV","OPEN");
