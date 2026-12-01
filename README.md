@@ -1125,3 +1125,25 @@ selected junctions (reordering remaining one-based positions), or returns
 409 `wishlist.intersection_stale` without partial removal. The collection,
 canonical catalog, ratings and all other wishlists are untouched.
 Uses existing runtime DML and no new migration.
+
+Before release, verify the existing legacy wishlist runtime permissions with the
+actual application login (never the Flyway operator). Every row below must be
+true. The cleanup requires no DDL, catalog deletion or new schema/table grant.
+The existing wishlist add/update/delete flows already need writable wishlist
+rows and junctions; an intentionally read-only synthetic legacy fixture does
+not establish production privileges.
+
+```sql
+select t as table_name, has_table_privilege('moviemux_runtime', t, 'SELECT') as readable
+from unnest(array['ranking','ranking_membership','ranking_membership_grant',
+  'ranking_movie_entry','movie','"user"','user_statistics','user_wishlist',
+  'movie_wishlist_user_wishlist']) t;
+select t as lock_table, has_any_column_privilege('moviemux_runtime', t, 'UPDATE') as lockable
+from unnest(array['ranking','ranking_membership','movie','"user"','user_statistics']) t;
+select has_column_privilege('moviemux_runtime','user_wishlist','updated_at','UPDATE') as touch_wishlist,
+       has_column_privilege('moviemux_runtime','movie_wishlist_user_wishlist','wishlist_order','UPDATE') as reorder_own_items,
+       has_table_privilege('moviemux_runtime','movie_wishlist_user_wishlist','DELETE') as remove_own_items;
+```
+
+If any check is false, stop release and review the existing scoped runtime
+provisioning, rather than grant ALL or elevate the application login.
