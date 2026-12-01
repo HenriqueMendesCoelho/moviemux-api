@@ -971,6 +971,10 @@ case-insensitive name substring (maximum 100 Unicode code points).
 owner, membership, token or hidden rating information. UNLISTED and PRIVATE
 never appear.
 
+### TV availability (V29/V31)
+
+`TV_ENABLED=false` is the default. All TV catalog/collection HTTP routes are absent when disabled; new TV recommendations return 503, and recipient eligibility/replies use current shared movie collections only. Prior participant-owned history/read acknowledgements remain intact. Set both backend TV_ENABLED and frontend NUXT_PUBLIC_TV_ENABLED to true only after the installed KIT supports verified TV search, series details and season metadata. TV schema migrations remain additive. No change to movie KIT settings.
+
 ### Typed TV catalog (V29)
 The independent television mode uses a dedicated typed catalog. Authenticated
 GET `/tv/catalog/search?query=...&page=1&language=pt-BR`,

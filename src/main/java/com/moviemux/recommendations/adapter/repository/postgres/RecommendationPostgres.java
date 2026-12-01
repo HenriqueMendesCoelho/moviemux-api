@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.namedparam.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,7 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class RecommendationPostgres {
  private final NamedParameterJdbcTemplate jdbc;
- public RecommendationPostgres(NamedParameterJdbcTemplate jdbc){this.jdbc=jdbc;}
+ private final boolean tvEnabled;
+ public RecommendationPostgres(NamedParameterJdbcTemplate jdbc,@Value("${tv.enabled:false}") boolean tvEnabled){
+   this.jdbc=jdbc;this.tvEnabled=tvEnabled;
+ }
  // Only existing active READ relationships. No ranking names, entries or votes ever queried.
  private static final String ELIGIBLE="""
  with eligible as (
@@ -32,7 +36,7 @@ public class RecommendationPostgres {
    from tv_collection r join tv_collection_membership me on me.collection_id=r.id and me.user_id=:actor and me.active
    join tv_collection_membership peer on peer.collection_id=r.id and peer.active and peer.user_id<>:actor
    join user_statistics stats on stats.user_id=peer.user_id and stats.consecutive_failed_login_attempts<10
-   where (r.owner_user_id=:actor or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=:actor and g.capability='READ'))
+   where :tvEnabled and (r.owner_user_id=:actor or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=:actor and g.capability='READ'))
    and (r.owner_user_id=peer.user_id or exists(select 1 from tv_collection_grant g where g.collection_id=r.id and g.user_id=peer.user_id and g.capability='READ'))
  )
  """;
@@ -55,7 +59,7 @@ public class RecommendationPostgres {
  private record Scope(UUID user,UUID membership,UUID collection,boolean tv){}
  private List<Scope> scopes(UUID actor,UUID selector,boolean byHandle){
    return jdbc.query(ELIGIBLE+" select * from eligible where "+(byHandle?"membership_id":"user_id")+"=:selector order by membership_id,tv limit 2",
-       Map.of("actor",actor,"selector",selector),(r,n)->new Scope(r.getObject("user_id",UUID.class),
+       Map.of("actor",actor,"selector",selector,"tvEnabled",tvEnabled),(r,n)->new Scope(r.getObject("user_id",UUID.class),
        r.getObject("membership_id",UUID.class),r.getObject("scope_id",UUID.class),r.getBoolean("tv")));
  }
  private Scope lockScope(UUID actor,UUID selector,boolean byHandle,boolean send){
@@ -73,7 +77,7 @@ public class RecommendationPostgres {
  @Transactional(readOnly=true)
  public Page<Recipient> recipients(UUID actor,UUID after,int limit){
    enabled(actor,false);
-   var p=new MapSqlParameterSource().addValue("actor",actor).addValue("after",after).addValue("size",limit+1);
+   var p=new MapSqlParameterSource().addValue("actor",actor).addValue("after",after).addValue("size",limit+1).addValue("tvEnabled",tvEnabled);
    var values=jdbc.query(ELIGIBLE+"""
      , dedup as (select distinct on(user_id) user_id,membership_id,tv from eligible order by user_id,membership_id,tv)
      select d.membership_id,
@@ -105,6 +109,7 @@ public class RecommendationPostgres {
      """,Map.of("actor",actor),Long.class);
  }
  public Item send(UUID actor,UUID recipient,Card card){
+   if(!tvEnabled && card.mediaType()==MediaType.TV)throw new RecommendationFailure(TV_DISABLED);
    var target=lockScope(actor,recipient,true,true).user();
    var args=Map.of("actor",actor,"target",target);
    var counts=jdbc.queryForMap("""

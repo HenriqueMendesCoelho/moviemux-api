@@ -145,6 +145,7 @@ public class RecommendationController {
    var status=switch(e.reason()){
      case NOT_FOUND->HttpStatus.NOT_FOUND;case INVALID_REQUEST->HttpStatus.BAD_REQUEST;
      case ALREADY_RESPONDED->HttpStatus.CONFLICT;case RATE_LIMIT->HttpStatus.TOO_MANY_REQUESTS;
+     case TV_DISABLED->HttpStatus.SERVICE_UNAVAILABLE;
    };
    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code","recommendation."+e.reason().name().toLowerCase(Locale.ROOT)));
  }

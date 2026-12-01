@@ -19,6 +19,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 import static com.moviemux.series.adapter.controller.TvCollectionHttp.*;
 
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="tv.enabled", havingValue="true")
 @RestController
 @RequestMapping("/tv/collections")
 public class TvCollectionsController {
