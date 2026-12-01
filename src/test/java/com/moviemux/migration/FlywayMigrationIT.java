@@ -262,6 +262,37 @@ class FlywayMigrationIT {
     }
 
     @Test
+    void v37PreservesV36EpisodeRatingsAndDisclosureWithoutBackfill() throws Exception {
+        assertThat(configuration().target("36").load().migrate().migrationsExecuted).isEqualTo(36);
+        UUID actor=UUID.randomUUID(), collection=UUID.randomUUID(), entry=UUID.randomUUID(),
+             series=UUID.randomUUID(), season=UUID.randomUUID(), episode=UUID.randomUUID();
+        try(var c=connection();var st=c.createStatement()){
+            st.execute("set search_path to "+schema);
+            st.execute("insert into \"user\"(id,created_at,email,name,password) values ('"+actor+"',now(),'"+actor+"@example.invalid','Synthetic','synthetic')");
+            st.execute("insert into tv_series_catalog(id,tmdb_id,name,fetched_at) values ('"+series+"',123,'Synthetic',now())");
+            st.execute("insert into tv_season_catalog(id,series_id,tmdb_id,season_number,fetched_at) values ('"+season+"','"+series+"',124,1,now())");
+            st.execute("insert into tv_episode_catalog(id,series_id,season_id,tmdb_id,episode_number,fetched_at) values ('"+episode+"','"+series+"','"+season+"',125,1,now())");
+            c.setAutoCommit(false);
+            st.execute("insert into tv_collection(id,owner_user_id,name,admission,created_at) values ('"+collection+"','"+actor+"','Synthetic','OPEN',now())");
+            st.execute("insert into tv_collection_membership(collection_id,user_id,membership_id,active,created_at) values ('"+collection+"','"+actor+"','"+UUID.randomUUID()+"',true,now())");
+            c.commit();c.setAutoCommit(true);
+            st.execute("insert into tv_collection_entry(collection_id,entry_id,series_id,creator_user_id,created_at) values ('"+collection+"','"+entry+"','"+series+"','"+actor+"',now())");
+            st.execute("insert into tv_episode_rating(collection_id,entry_id,series_id,episode_id,user_id,score,created_at,updated_at) values ('"+collection+"','"+entry+"','"+series+"','"+episode+"','"+actor+"',0,now(),now())");
+            st.execute("insert into tv_episode_disclosure(collection_id,entry_id,series_id,episode_id,revealed) values ('"+collection+"','"+entry+"','"+series+"','"+episode+"',true)");
+            st.execute("insert into progression_account(account_id,xp_units) values ('"+actor+"',30)");
+        }
+        var v37=configuration().target("37").load();
+        assertThat(v37.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(v37.migrate().migrationsExecuted).isZero();
+        assertThat(count("select count(*) from "+schema+".tv_episode_rating where episode_id='"+episode+"' and user_id='"+actor+"' and score=0")).isEqualTo(1);
+        assertThat(count("select count(*) from "+schema+".tv_episode_disclosure where episode_id='"+episode+"' and revealed")).isEqualTo(1);
+        assertThat(count("select count(*) from "+schema+".progression_account where account_id='"+actor+"' and xp_units=30")).isEqualTo(1);
+        for(String table:List.of("tv_series_rating","tv_series_disclosure","tv_season_rating","tv_season_disclosure")){
+            assertThat(count("select count(*) from "+schema+"."+table)).isZero();
+        }
+    }
+
+    @Test
     void v34PreservesV33XpAndAddsUnacknowledgedDefaultsWithoutMinting() throws Exception {
         assertThat(configuration().target("33").load().migrate().migrationsExecuted).isEqualTo(33);
         UUID account=UUID.randomUUID();
