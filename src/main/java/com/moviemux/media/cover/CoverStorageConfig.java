@@ -1,6 +1,6 @@
 package com.moviemux.media.cover;
 
-import com.moviemux.media.adapter.storage.R2MediaSettings;
+import com.moviemux.adapter.storage.R2MediaSettings;
 import com.moviemux.avatar.domain.AvatarFailure;
 import static com.moviemux.avatar.domain.AvatarFailure.Reason.*;
 import static com.moviemux.avatar.adapter.image.AvatarImageProcessor.COVER_MAX_OUTPUT;

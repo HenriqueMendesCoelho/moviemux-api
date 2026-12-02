@@ -1,6 +1,5 @@
 package com.moviemux.wishlist.domain.model;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -11,7 +10,6 @@ public final class FollowedWishlist {
 
   public record Status(boolean following, boolean muted) {}
 
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Summary(
       UUID id,
       String name,
@@ -21,6 +19,5 @@ public final class FollowedWishlist {
       OffsetDateTime followedAt,
       OffsetDateTime updatedAt) {}
 
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Page(List<Summary> items, UUID nextCursor) {}
 }

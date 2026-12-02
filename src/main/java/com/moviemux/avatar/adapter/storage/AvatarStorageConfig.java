@@ -3,7 +3,7 @@ package com.moviemux.avatar.adapter.storage;
 import com.moviemux.avatar.domain.AvatarFailure;
 import static com.moviemux.avatar.domain.AvatarFailure.Reason.DISABLED;
 import com.moviemux.avatar.domain.AvatarStorage;
-import com.moviemux.media.adapter.storage.R2MediaSettings;
+import com.moviemux.adapter.storage.R2MediaSettings;
 import java.util.UUID;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;

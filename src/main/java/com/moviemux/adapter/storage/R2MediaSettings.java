@@ -1,4 +1,4 @@
-package com.moviemux.media.adapter.storage;
+package com.moviemux.adapter.storage;
 
 import java.net.URI;
 import java.time.Duration;

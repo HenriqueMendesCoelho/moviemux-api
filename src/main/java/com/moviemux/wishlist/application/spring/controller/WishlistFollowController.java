@@ -2,6 +2,9 @@ package com.moviemux.wishlist.application.spring.controller;
 
 import com.moviemux.wishlist.adapter.repository.postgres.WishlistFollowPostgres;
 import com.moviemux.wishlist.domain.model.FollowedWishlist;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.time.OffsetDateTime;
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import java.util.Set;
@@ -22,8 +25,20 @@ public class WishlistFollowController {
     this.store = store;
   }
 
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record SummaryResponse(UUID id, String name, String ownerName, long movieCount,
+      boolean muted, OffsetDateTime followedAt, OffsetDateTime updatedAt) {
+    static SummaryResponse from(FollowedWishlist.Summary row) {
+      return new SummaryResponse(row.id(), row.name(), row.ownerName(), row.movieCount(),
+          row.muted(), row.followedAt(), row.updatedAt());
+    }
+  }
+
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record PageResponse(List<SummaryResponse> items, UUID nextCursor) {}
+
   @GetMapping("/followed")
-  public ResponseEntity<FollowedWishlist.Page> list(
+  public ResponseEntity<PageResponse> list(
       HttpServletRequest request, @AuthenticationPrincipal(expression = "userid") UUID id,
       @AuthenticationPrincipal UserDetails principal) {
     UUID actor = actor(id, principal);
@@ -32,8 +47,9 @@ public class WishlistFollowController {
     if (limit != null && (!limit.matches("[1-9][0-9]?") || Integer.parseInt(limit) > 50))
       throw new Invalid();
     String after = request.getParameter("after");
-    return ok(store.list(actor, after == null ? null : uuid(after),
-        limit == null ? 20 : Integer.parseInt(limit)));
+    var page = store.list(actor, after == null ? null : uuid(after),
+        limit == null ? 20 : Integer.parseInt(limit));
+    return ok(new PageResponse(page.items().stream().map(SummaryResponse::from).toList(), page.nextCursor()));
   }
 
   @GetMapping("/{listId}/follow")

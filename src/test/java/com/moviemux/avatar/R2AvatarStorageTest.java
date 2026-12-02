@@ -3,7 +3,7 @@ package com.moviemux.avatar;
 import static org.assertj.core.api.Assertions.*;
 import com.moviemux.avatar.adapter.storage.AvatarStorageConfig;
 import com.moviemux.avatar.adapter.storage.R2AvatarStorage;
-import com.moviemux.media.adapter.storage.R2MediaSettings;
+import com.moviemux.adapter.storage.R2MediaSettings;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import com.moviemux.avatar.domain.AvatarFailure;
