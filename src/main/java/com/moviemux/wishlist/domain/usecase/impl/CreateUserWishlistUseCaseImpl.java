@@ -49,6 +49,6 @@ public class CreateUserWishlistUseCaseImpl implements CreateUserWishlistUseCase 
   private boolean hasUserReachedLimit(UUID userId) {
     List<Wishlist> wishlists = repository.findByUserIdOrderByCreatedAtDesc(userId);
 
-    return wishlists != null ? wishlists.size() >= 10 : false;
+    return wishlists != null ? wishlists.size() >= 30 : false;
   }
 }

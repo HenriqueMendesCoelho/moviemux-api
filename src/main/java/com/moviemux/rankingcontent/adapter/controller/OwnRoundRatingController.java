@@ -1,6 +1,7 @@
 package com.moviemux.rankingcontent.adapter.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.moviemux.rankingcontent.domain.model.RatingComment;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.moviemux.ranking.domain.model.RankingActor;
 import com.moviemux.rankingcontent.domain.exception.*;
@@ -24,19 +25,21 @@ public class OwnRoundRatingController {
   public OwnRoundRatingController(WriteOwnRoundRatingUseCase useCase){this.useCase=useCase;}
   @PostMapping
   public ResponseEntity<RatingResponse> create(@PathVariable UUID rankingId,@PathVariable UUID roundId,
-      @RequestBody RatingRequest body,@AuthenticationPrincipal(expression="userid") UUID actorId,
+      @RequestBody JsonNode body,@AuthenticationPrincipal(expression="userid") UUID actorId,
       @AuthenticationPrincipal UserDetails principal) {
     var actor=actor(actorId,principal);int score=score(body);
-    var result=useCase.create(actor,rankingId,roundId,score);
-    return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(new RatingResponse(result.roundId(),result.score()));
+    var comment=comment(body);
+    var result=comment.supplied()?useCase.create(actor,rankingId,roundId,score,comment):useCase.create(actor,rankingId,roundId,score);
+    return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(new RatingResponse(result.roundId(),result.score(),result.comment()));
   }
   @PatchMapping
   public ResponseEntity<RatingResponse> update(@PathVariable UUID rankingId,@PathVariable UUID roundId,
-      @RequestBody RatingRequest body,@AuthenticationPrincipal(expression="userid") UUID actorId,
+      @RequestBody JsonNode body,@AuthenticationPrincipal(expression="userid") UUID actorId,
       @AuthenticationPrincipal UserDetails principal) {
     var actor=actor(actorId,principal);int score=score(body);
-    var result=useCase.update(actor,rankingId,roundId,score);
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RatingResponse(result.roundId(),result.score()));
+    var comment=comment(body);
+    var result=comment.supplied()?useCase.update(actor,rankingId,roundId,score,comment):useCase.update(actor,rankingId,roundId,score);
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RatingResponse(result.roundId(),result.score(),result.comment()));
   }
   @DeleteMapping
   public ResponseEntity<OwnRatingRecovery.Removal> remove(@PathVariable UUID rankingId,@PathVariable UUID roundId,
@@ -47,22 +50,28 @@ public class OwnRoundRatingController {
   public ResponseEntity<RestorationResponse> restore(@PathVariable UUID rankingId,@PathVariable UUID roundId,
       @AuthenticationPrincipal(expression="userid") UUID actorId,@AuthenticationPrincipal UserDetails principal) {
     var restored=useCase.restore(actor(actorId,principal),rankingId,roundId);
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RestorationResponse(restored.roundId(),restored.score()));
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RestorationResponse(restored.roundId(),restored.score(),restored.comment()));
   }
   private RankingActor actor(UUID actorId,UserDetails principal) {
     if(actorId==null || principal==null)throw new RankingEntriesDeniedException();
     return new RankingActor(actorId,principal.isEnabled() && principal.isAccountNonLocked()
         && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
   }
-  private int score(RatingRequest body) {
-    if(body==null || body.score()==null || !body.score().isIntegralNumber() || !body.score().canConvertToInt())throw new InvalidOwnRoundRatingException();
-    int value=body.score().intValue();
+  private int score(JsonNode body) {
+    if(body==null || !body.isObject() || !body.path("score").isIntegralNumber() || !body.path("score").canConvertToInt())throw new InvalidOwnRoundRatingException();
+    int value=body.path("score").intValue();
     if(value<0 || value>10)throw new InvalidOwnRoundRatingException();
     return value;
   }
-  public record RestorationResponse(UUID roundId,@JsonInclude(JsonInclude.Include.ALWAYS) Integer score) {}
-  public record RatingRequest(JsonNode score) {}
-  public record RatingResponse(UUID roundId,int score) {}
+  private RatingComment comment(JsonNode body) {
+    var value=body.get("comment");
+    if(value==null)return RatingComment.omitted();
+    if(value.isNull())return RatingComment.supplied(null);
+    if(!value.isTextual())throw new InvalidOwnRoundRatingException();
+    return RatingComment.supplied(value.textValue());
+  }
+  public record RestorationResponse(UUID roundId,@JsonInclude(JsonInclude.Include.ALWAYS) Integer score,@JsonInclude(JsonInclude.Include.NON_NULL) String comment) { @Override public String toString(){return "RatingResponse[redacted]";} }
+  public record RatingResponse(UUID roundId,int score,@JsonInclude(JsonInclude.Include.NON_NULL) String comment) { @Override public String toString(){return "RatingResponse[redacted]";} }
   @ExceptionHandler(RankingEntriesDeniedException.class)
   public ResponseEntity<Map<String,String>> notFound(){return error(HttpStatus.NOT_FOUND,"ranking.not_found");}
   @ExceptionHandler(DuplicateOwnRoundRatingException.class)

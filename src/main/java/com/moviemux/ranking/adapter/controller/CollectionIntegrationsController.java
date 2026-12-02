@@ -66,6 +66,10 @@ public class CollectionIntegrationsController {
     return switch (failure.reason()) {
       case INVALID_WEBHOOK -> error(HttpStatus.BAD_REQUEST,"integration.invalid_discord_webhook");
       case KEY_UNAVAILABLE -> error(HttpStatus.SERVICE_UNAVAILABLE,"integration.key_unavailable");
+      case INVALID_BACKFILL -> error(HttpStatus.BAD_REQUEST,"integration.invalid_backfill");
+      case NOT_CONFIGURED -> error(HttpStatus.CONFLICT,"integration.not_configured");
+      case STALE_REVISION -> error(HttpStatus.CONFLICT,"integration.stale_revision");
+      case DISPATCH_DISABLED -> error(HttpStatus.CONFLICT,"integration.dispatch_disabled");
     };
   }
   private static ResponseEntity<Map<String,String>> error(HttpStatus status,String code) {

@@ -16,7 +16,7 @@ public class CurrentOwnRoundRatingPostgresAdapter implements CurrentOwnRoundRati
 
   @Override public Optional<OwnRoundRatingView> find(UUID rankingId,UUID roundId,UUID actorUserId) {
     var rows=jdbc.query("""
-        select n.round_id,n.score
+        select n.round_id,n.score,n.comment
         from ranking r
         join ranking_membership m on m.ranking_id=r.id and m.user_id=:actor and m.active
         join ranking_movie_round t on t.ranking_id=r.id and t.round_id=:round
@@ -27,7 +27,7 @@ public class CurrentOwnRoundRatingPostgresAdapter implements CurrentOwnRoundRati
           select 1 from ranking_membership_grant g
           where g.ranking_id=r.id and g.user_id=:actor and g.capability='READ'))
         """, Map.of("ranking",rankingId,"round",roundId,"actor",actorUserId),
-        (row,index)->new OwnRoundRatingView(row.getObject("round_id",UUID.class),row.getObject("score",Integer.class)));
+        (row,index)->new OwnRoundRatingView(row.getObject("round_id",UUID.class),row.getObject("score",Integer.class),row.getString("comment")));
     return rows.stream().findFirst();
   }
 }

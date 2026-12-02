@@ -21,8 +21,8 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
   private record Work(UUID ranking,UUID revision,UUID round) {}
   private record Reserved(boolean ready,UUID claim) {}
   private record Pending(byte[] encrypted,long generation,int attempts,String message) {}
-  private record Round(String title,long number,boolean revealed,boolean removed) {}
-  private record Score(String name,int score) {}
+  record Round(String title,long number,boolean revealed,boolean removed) {}
+  record Score(String name,int score,String comment) { @Override public String toString(){return "Score[redacted]";} }
 
   @Override public void dispatchBatch() {
     // No outbound operations until contextual cutover completes and key is available.
@@ -103,12 +103,12 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
     if (round.removed() && pending.message()==null) { finish(w,pending);return; }
     // Never query concealed scores for external rendering. Every join carries scope identity.
     List<Score> scores=round.revealed()&&!round.removed()?jdbc.query("""
-        select coalesce(u.name,'Deleted user #' || a.deleted_public_code::text),n.score
+        select coalesce(u.name,'Deleted user #' || a.deleted_public_code::text),n.score,n.comment
         from ranking_movie_rating n join ranking_author_identity a
           on a.ranking_id=n.ranking_id and a.author_id=n.author_id
         left join "user" u on u.id=a.account_id
         where n.ranking_id=? and n.round_id=? and n.score is not null order by n.author_id
-        """,(rs,n)->new Score(rs.getString(1),rs.getInt(2)),w.ranking(),w.round()):List.of();
+        """,(rs,n)->new Score(rs.getString(1),rs.getInt(2),rs.getString(3)),w.ranking(),w.round()):List.of();
     Map<String,Object> payload=payload(round,scores);
     CollectionDiscordTransport.Delivery delivered;
     try { delivered=transport.deliver(secret.decryptDiscord(w.ranking(),w.revision(),pending.encrypted()),pending.message(),payload); }
@@ -135,18 +135,52 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
           and revision=? and round_id=? and generation=?
         """,w.ranking(),w.revision(),w.round(),pending.generation());
   }
-  private static Map<String,Object> payload(Round round,List<Score> scores) {
+  static Map<String,Object> payload(Round round,List<Score> scores) {
+    // Defense in depth: callers cannot accidentally pass concealed text to the renderer.
+    if(!round.revealed()||round.removed())scores=List.of();
     String title=round.title()+(round.number()>1?" | Round "+round.number():"");
     if (round.removed()) title+=" | Removido / Removed";
     else if (round.revealed()&&!scores.isEmpty())
       title+=" | Nota / Rating: "+String.format(Locale.ROOT,"%.1f",scores.stream().mapToInt(Score::score).average().orElse(0));
-    var fields=scores.stream().limit(25).map(score->Map.of("name",truncate(score.name(),100),
-        "value",Integer.toString(score.score()),"inline",true)).toList();
+    var limited=scores.stream().limit(25).toList();
+    var fields=new ArrayList<Map<String,Object>>();
+    // Discord permits 25 fields and 6000 characters total. Reserve every score/name first,
+    // then divide remaining space among comments, avoiding a first-review monopoly.
+    int remaining=6000-truncate(title,240).length();
+    int comments=0;
+    for(var score:limited){
+      remaining-=truncate(score.name(),100).length()+Integer.toString(score.score()).length();
+      if(score.comment()!=null&&!score.comment().isBlank())comments++;
+    }
+    for(var score:limited){
+      String value=Integer.toString(score.score());
+      boolean hasComment=score.comment()!=null&&!score.comment().isBlank();
+      if(hasComment){
+        int allowance=Math.min(1024-value.length()-1,Math.max(0,remaining/Math.max(1,comments)-1));
+        if(allowance>0){
+          String comment=truncate(plainText(score.comment()),allowance);
+          if(!comment.isBlank()){value+="\n"+comment;remaining-=1+comment.length();}
+        }
+        comments--;
+      }
+      fields.add(Map.of("name",truncate(score.name(),100),"value",value,"inline",!hasComment));
+    }
     return Map.of("content","","allowed_mentions",Map.of("parse",List.of()),"embeds",
         List.of(Map.of("title",truncate(title,240),"color",3447003,"fields",fields)));
   }
+  private static String plainText(String text) {
+    // Escape Discord markdown delimiters; explicit allowed_mentions below suppresses mentions.
+    return text.replace("\\","\\\\").replace("*","\\*").replace("_","\\_")
+        .replace("~","\\~").replace("`","\\`").replace("|","\\|").replace(">","\\>")
+        .replace("[","\\[").replace("]","\\]").replace("(","\\(").replace(")","\\)").replace("#","\\#");
+  }
   private static String truncate(String value,int limit) {
+    if(limit<=0)return "";
     if (value==null||value.isBlank()) return "Movie";
-    return value.length()<=limit?value:value.substring(0,limit);
+    if(value.length()<=limit)return value;
+    int end=limit;
+    if(Character.isHighSurrogate(value.charAt(end-1)))end--;
+    while(end>0&&value.charAt(end-1)=='\\')end--;
+    return value.substring(0,end);
   }
 }

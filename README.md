@@ -1181,3 +1181,43 @@ select has_column_privilege('moviemux_runtime','user_wishlist','updated_at','UPD
 
 If any check is false, stop release and review the existing scoped runtime
 provisioning, rather than grant ALL or elevate the application login.
+
+### Account notification inbox (V41)
+The authenticated account owns its recent activity and read state. New contextual movie
+additions notify active readers/owners except the actor; inbound recommendations and
+friendship requests notify only their intended recipient. Existing history is not backfilled.
+`GET /notifications?limit=20&after=<notification-id>` pages recent 30-day items (maximum
+50), `GET /notifications/unread-count` counts currently visible unread items,
+`POST /notifications/{id}/read` and `POST /notifications/read-all` persist read state.
+Current collection access and target presence are checked for every operation. Notification
+rows contain reference IDs and no score, opinion, webhook secret or raw presentation payload.
+V41 grants SELECT, INSERT, UPDATE and DELETE only to `moviemux_runtime` when that role exists.
+A bounded cleanup scheduler removes records older than 30 days. No realtime or TV flags change.
+
+### Optional collection and watchlist covers (V42)
+
+Enable the feature with `COVER_IMAGES_ENABLED=true` after applying V42. It
+reuses the private R2 configuration above, storing only processed JPEGs under
+`collections/` and `watchlists/` (no uploaded original). The authoritative
+Java processor caps input at 1,000,000 bytes, decoded pixels/dimensions at
+existing avatar boundaries, and final output at 51,200 bytes. Output starts at
+up to 960x540 and quality/resolution reduce when required. The collection owner
+or current READ + EDIT_COVER member can manage covers on non-archived
+collections; watchlist ownership stays required. Current resource visibility,
+including live unlisted share-token authorization, governs reads. No direct
+bucket URL is exposed, and replacement cleanup uses bounded journal retry.
+
+### Next package schema (V40–V43)
+
+The complete ordered migration set now contains 43 versions. V40 adds optional movie
+rating comments to current and recovery rows, V41 adds the account notification inbox,
+V42 adds private resource cover storage, and V43 adds public-watchlist following and
+its scoped notification lifecycle. Discord history synchronization reuses the existing
+queue without a new migration. Historical migrations V1–V39 are unchanged.
+
+The Flyway login applies the migrations and the distinct application runtime role must
+remain `moviemux_runtime`, as the migration grants explicitly use that name. New cover
+flags stay disabled by default; activate only after backup, verification and explicit
+release approval. The runtime role receives scoped DML for the new tables, not schema
+ownership or migration privilege. Follow notifications are emitted only for actual new
+unique additions to public followed lists and are removed on unfollow or loss of access.

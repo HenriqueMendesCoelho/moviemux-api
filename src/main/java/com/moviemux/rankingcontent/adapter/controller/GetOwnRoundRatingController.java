@@ -28,10 +28,10 @@ public class GetOwnRoundRatingController {
         && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
     var result=useCase.get(actor,rankingId,roundId);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-        .body(new RatingResponse(result.roundId(),result.score()));
+        .body(new RatingResponse(result.roundId(),result.score(),result.comment()));
   }
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record RatingResponse(UUID roundId, Integer score) {}
+  public record RatingResponse(UUID roundId, Integer score,@JsonInclude(JsonInclude.Include.NON_NULL) String comment) { @Override public String toString(){return "RatingResponse[redacted]";} }
   @ExceptionHandler(RankingEntriesDeniedException.class)
   public ResponseEntity<Map<String,String>> notFound(){return error(HttpStatus.NOT_FOUND,"ranking.not_found");}
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)

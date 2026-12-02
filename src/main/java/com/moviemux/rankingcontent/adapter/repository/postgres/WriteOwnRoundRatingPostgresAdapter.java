@@ -9,6 +9,7 @@ import com.moviemux.rankingcontent.domain.model.OwnRatingRecovery;
 import java.time.OffsetDateTime;
 import com.moviemux.rankingcontent.domain.port.WriteOwnRoundRating;
 import java.util.HashMap;
+import com.moviemux.rankingcontent.domain.model.RatingComment;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -35,13 +36,16 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
 
   @Override
   public OwnRoundRating create(UUID rankingId, UUID roundId, UUID actorUserId, int score) {
-    return write(rankingId, roundId, actorUserId, score, true);
+    return write(rankingId, roundId, actorUserId, score, true, RatingComment.omitted());
   }
 
   @Override
   public OwnRoundRating update(UUID rankingId, UUID roundId, UUID actorUserId, int score) {
-    return write(rankingId, roundId, actorUserId, score, false);
+    return write(rankingId, roundId, actorUserId, score, false, RatingComment.omitted());
   }
+
+  @Override public OwnRoundRating create(UUID rankingId,UUID roundId,UUID actorUserId,int score,RatingComment comment){return write(rankingId,roundId,actorUserId,score,true,comment);}
+  @Override public OwnRoundRating update(UUID rankingId,UUID roundId,UUID actorUserId,int score,RatingComment comment){return write(rankingId,roundId,actorUserId,score,false,comment);}
 
   @Override
   public OwnRatingRecovery.Removal remove(UUID rankingId, UUID roundId, UUID actorUserId) {
@@ -49,11 +53,11 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     var expiry = jdbc.query("""
         with removed as (
           delete from ranking_movie_rating where ranking_id=:ranking and round_id=:round and author_id=:author
-          returning ranking_id,round_id,author_id,score,created_at,updated_at
+          returning ranking_id,round_id,author_id,score,comment,created_at,updated_at
         )
-        insert into ranking_movie_rating_recovery(ranking_id,round_id,author_id,score,created_at,updated_at,removed_at)
-        select ranking_id,round_id,author_id,score,created_at,updated_at,clock_timestamp() from removed
-        on conflict(ranking_id,round_id,author_id) do update set score=excluded.score,
+        insert into ranking_movie_rating_recovery(ranking_id,round_id,author_id,score,comment,created_at,updated_at,removed_at)
+        select ranking_id,round_id,author_id,score,comment,created_at,updated_at,clock_timestamp() from removed
+        on conflict(ranking_id,round_id,author_id) do update set score=excluded.score,comment=excluded.comment,
           created_at=excluded.created_at,updated_at=excluded.updated_at,removed_at=excluded.removed_at
         returning removed_at+interval '24 hours' expiry
         """, params, (row,n)->row.getObject("expiry",OffsetDateTime.class));
@@ -74,12 +78,12 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
   public OwnRatingRecovery.Restoration restore(UUID rankingId, UUID roundId, UUID actorUserId) {
     var params = recoveryScope(rankingId,roundId,actorUserId);
     var restored = jdbc.query("""
-        insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at,updated_at)
-        select ranking_id,round_id,author_id,score,created_at,updated_at from ranking_movie_rating_recovery
+        insert into ranking_movie_rating(ranking_id,round_id,author_id,score,comment,created_at,updated_at)
+        select ranking_id,round_id,author_id,score,comment,created_at,updated_at from ranking_movie_rating_recovery
         where ranking_id=:ranking and round_id=:round and author_id=:author
           and removed_at>clock_timestamp()-interval '24 hours' for update
-        on conflict do nothing returning score
-        """,params,(row,n)->new OwnRatingRecovery.Restoration(roundId,row.getObject("score",Integer.class)));
+        on conflict do nothing returning score,comment
+        """,params,(row,n)->new OwnRatingRecovery.Restoration(roundId,row.getObject("score",Integer.class),row.getString("comment")));
     if (restored.isEmpty()) throw new RankingEntriesDeniedException();
     if(Boolean.TRUE.equals(params.get("revealed")))realtime.visible(rankingId);
     return restored.getFirst();
@@ -127,13 +131,15 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
 
   private record LockedRanking(UUID owner, boolean archived) {}
 
-  private OwnRoundRating write(UUID rankingId, UUID roundId, UUID actorUserId, int score, boolean creating) {
+  private OwnRoundRating write(UUID rankingId, UUID roundId, UUID actorUserId, int score, boolean creating, RatingComment comment) {
     if (score < 0 || score > 10) throw new InvalidOwnRoundRatingException();
     var params = new HashMap<String, Object>();
     params.put("ranking", Objects.requireNonNull(rankingId));
     params.put("round", Objects.requireNonNull(roundId));
     params.put("actor", Objects.requireNonNull(actorUserId));
     params.put("score", score);
+    params.put("comment",Objects.requireNonNull(comment).value());
+    params.put("commentSupplied",comment.supplied());
     boolean revealed=lockAuthorizedRound(params, actorUserId);
     // Editing a missing rating must not allocate a new contextual identity.
     UUID authorId;
@@ -152,8 +158,8 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
     params.put("author", authorId);
     if (creating) {
       int inserted = jdbc.update("""
-          insert into ranking_movie_rating(ranking_id,round_id,author_id,score,created_at)
-          values(:ranking,:round,:author,:score,clock_timestamp()) on conflict do nothing
+          insert into ranking_movie_rating(ranking_id,round_id,author_id,score,comment,created_at)
+          values(:ranking,:round,:author,:score,:comment,clock_timestamp()) on conflict do nothing
           """, params);
       if (inserted != 1) throw new DuplicateOwnRoundRatingException();
       UUID movieId=jdbc.queryForObject("""
@@ -168,16 +174,20 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
       // when this author explicitly edits this exact rating, never normalized in bulk.
       boolean changed = revealed && realtime.enabled() && Boolean.TRUE.equals(jdbc.queryForObject("""
           select exists(select 1 from ranking_movie_rating where ranking_id=:ranking and round_id=:round
-            and author_id=:author and score is distinct from :score)
+            and author_id=:author and (score is distinct from :score
+              or (:commentSupplied and comment is distinct from cast(:comment as text))))
           """,params,Boolean.class));
-      int updated = jdbc.update("""
+      var updated = jdbc.query("""
           update ranking_movie_rating set
-          updated_at=case when score is distinct from :score then clock_timestamp() else updated_at end,
-          score=:score where ranking_id=:ranking and round_id=:round and author_id=:author
-          """, params);
-      if (updated != 1) throw new RankingEntriesDeniedException();
+          updated_at=case when score is distinct from :score or (:commentSupplied and comment is distinct from cast(:comment as text))
+          then clock_timestamp() else updated_at end,
+          score=:score, comment=case when :commentSupplied then cast(:comment as text) else comment end
+          where ranking_id=:ranking and round_id=:round and author_id=:author returning comment
+          """, params,(row,n)->new OwnRoundRating(roundId,score,row.getString("comment")));
+      if (updated.size()!=1) throw new RankingEntriesDeniedException();
       if(changed)realtime.visible(rankingId);
+      return updated.getFirst();
     }
-    return new OwnRoundRating(roundId, score);
+    return new OwnRoundRating(roundId, score,comment.value());
   }
 }

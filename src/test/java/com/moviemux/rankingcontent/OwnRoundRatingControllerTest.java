@@ -45,6 +45,27 @@ class OwnRoundRatingControllerTest {
             .andExpect(content().json("{\"round_id\":\""+round+"\",\"score\":"+score+"}",true));
     }
   }
+  @Test void suppliedCommentAndExplicitNullAreDifferentFromOmission() throws Exception {
+    var opinion=com.moviemux.rankingcontent.domain.model.RatingComment.supplied("Achei bom");
+    var cleared=com.moviemux.rankingcontent.domain.model.RatingComment.supplied(null);
+    when(port.create(ranking,round,user,8,opinion)).thenReturn(new OwnRoundRating(round,8,"Achei bom"));
+    when(port.update(ranking,round,user,9)).thenReturn(new OwnRoundRating(round,9,"Achei bom"));
+    when(port.update(ranking,round,user,9,cleared)).thenReturn(new OwnRoundRating(round,9));
+    mvc.perform(request(HttpMethod.POST,path()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"score\":8,\"comment\":\"  Achei bom  \"}"))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.comment").value("Achei bom"));
+    mvc.perform(request(HttpMethod.PATCH,path()).contentType(MediaType.APPLICATION_JSON).content("{\"score\":9}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.comment").value("Achei bom"));
+    mvc.perform(request(HttpMethod.PATCH,path()).contentType(MediaType.APPLICATION_JSON).content("{\"score\":9,\"comment\":null}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.comment").doesNotExist());
+    verify(port).update(ranking,round,user,9,cleared);
+  }
+  @Test void invalidCommentDoesNotWrite() throws Exception {
+    for(String comment:List.of("1","true","{}","[]","\""+ "x".repeat(501)+"\"","\"\\u0001\""))
+      mvc.perform(request(HttpMethod.POST,path()).contentType(MediaType.APPLICATION_JSON).content("{\"score\":8,\"comment\":"+comment+"}"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(port);
+  }
   @Test void rejectsAllMissingNullOutOfRangeAndCoercedScoresBeforeWriting() throws Exception {
     for(String body:List.of("","null","{}","{","{\"score\":null}","{\"score\":-1}","{\"score\":11}",
         "{\"score\":8.9}","{\"score\":8.0}","{\"score\":1e0}","{\"score\":\"8\"}","{\"score\":true}","{\"score\":[]}","{\"score\":{}}","{\"score\":999999999999999999999999}"))

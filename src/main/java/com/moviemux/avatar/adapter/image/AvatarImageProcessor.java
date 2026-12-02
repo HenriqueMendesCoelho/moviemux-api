@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 public class AvatarImageProcessor {
  public static final int MAX_INPUT=1_000_000,MAX_DIMENSION=4096,MAX_PIXELS=16_000_000;
  public static final int OUTPUT_SIZE=256,MAX_OUTPUT=65_536,TARGET_OUTPUT=32_768;
+ public static final int COVER_MAX_OUTPUT=51_200;
  private static final Semaphore DECODES=new Semaphore(2,true);
  private enum Format { JPEG,PNG,WEBP,AVIF,GIF,BMP }
  private static AvatarFailure invalid(){return new AvatarFailure(INVALID_IMAGE);}
@@ -64,7 +65,9 @@ public class AvatarImageProcessor {
  private static void dimensions(int w,int h){
    if(w<1||h<1||w>MAX_DIMENSION||h>MAX_DIMENSION||(long)w*h>MAX_PIXELS)throw invalid();
  }
- public byte[] process(String media,byte[] data){
+ public byte[] process(String media,byte[] data){ return processFrame(media,data,false); }
+ public byte[] processCover(String media,byte[] data){ return processFrame(media,data,true); }
+ private byte[] processFrame(String media,byte[] data,boolean cover){
    Format format=identify(media,data);
    if(!DECODES.tryAcquire())throw new AvatarFailure(UNAVAILABLE);
    BufferedImage decoded=null;
@@ -72,6 +75,7 @@ public class AvatarImageProcessor {
      if(format==Format.AVIF)decoded=decodeAvif(data);
      else try(var input=new MemoryCacheImageInputStream(new ByteArrayInputStream(data))){decoded=decode(input,format);}
      dimensions(decoded.getWidth(),decoded.getHeight());
+     if(cover)return encodeCover(decoded);
      var square=new BufferedImage(OUTPUT_SIZE,OUTPUT_SIZE,BufferedImage.TYPE_INT_RGB);
      Graphics2D g=square.createGraphics();
      try{
@@ -129,6 +133,41 @@ public class AvatarImageProcessor {
      }
      Files.deleteIfExists(output);Files.deleteIfExists(input);Files.deleteIfExists(dir);
    }
+ }
+ private byte[] encodeCover(BufferedImage decoded)throws IOException{
+   // Re-encode the selected 16:9 frame, downsize only when necessary to meet the hard byte cap.
+   int sourceWidth=decoded.getWidth(),sourceHeight=decoded.getHeight();
+   int unit=Math.min(sourceWidth/16,sourceHeight/9);
+   if(unit<1)throw invalid();
+   int cropWidth=unit*16,cropHeight=unit*9;
+   int x=(sourceWidth-cropWidth)/2,y=(sourceHeight-cropHeight)/2;
+   for(int candidate:new int[]{60,48,40,30,20}){
+     int outputUnit=Math.min(unit,candidate);
+     int width=outputUnit*16,height=outputUnit*9;
+     var frame=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
+     Graphics2D g=frame.createGraphics();
+     try{
+       g.setColor(Color.WHITE);g.fillRect(0,0,width,height);
+       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+       g.drawImage(decoded,0,0,width,height,x,y,x+cropWidth,y+cropHeight,null);
+     }finally{g.dispose();}
+     try{
+       for(float quality:new float[]{.88f,.76f,.64f,.52f,.40f,.32f}){
+         byte[] result=jpeg(frame,quality);
+         if(result.length<=COVER_MAX_OUTPUT)return result;
+       }
+     }finally{frame.flush();}
+     if(outputUnit==unit&&unit<20)break;
+   }
+   throw new AvatarFailure(UNAVAILABLE);
+ }
+ private byte[] jpeg(BufferedImage frame,float quality)throws IOException{
+   var it=ImageIO.getImageWritersByFormatName("JPEG");if(!it.hasNext())throw new AvatarFailure(UNAVAILABLE);
+   ImageWriter writer=it.next();
+   try(var bytes=new ByteArrayOutputStream();var out=new MemoryCacheImageOutputStream(bytes)){
+     writer.setOutput(out);ImageWriteParam p=writer.getDefaultWriteParam();p.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);p.setCompressionQuality(quality);
+     writer.write(null,new IIOImage(frame,null,null),p);out.flush();return bytes.toByteArray();
+   }finally{writer.dispose();}
  }
  private byte[] encode(BufferedImage square)throws IOException{
    byte[] fallback=null;

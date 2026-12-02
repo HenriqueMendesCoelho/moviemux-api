@@ -154,10 +154,10 @@ class BusinessConcurrencyIT {
   }
 
   @Test
-  void concurrentCreatesAtNineWishlistsCommitOnlyOneAndRespectTheTenWishlistLimit()
+  void concurrentCreatesAtTwentyNineWishlistsCommitOnlyOneAndRespectTheThirtyWishlistLimit()
       throws Exception {
     UUID owner = owner();
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 29; i++) {
       jdbc.update(
           "insert into user_wishlist(id,name,shareable,user_id,created_at) values (?,?,?,?,now())",
           UUID.randomUUID(),
@@ -177,7 +177,7 @@ class BusinessConcurrencyIT {
     assertThat(
             jdbc.queryForObject(
                 "select count(*) from user_wishlist where user_id=?", Integer.class, owner))
-        .isEqualTo(10);
+        .isEqualTo(30);
     Wishlist committed =
         outcomes.stream()
             .filter(Outcome::succeeded)

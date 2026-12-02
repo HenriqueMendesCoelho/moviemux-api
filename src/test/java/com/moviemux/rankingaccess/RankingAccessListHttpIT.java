@@ -2400,6 +2400,35 @@ class RankingAccessListHttpIT {
     return response(http.send(rankingJsonRequest(actor,method,path,body),HttpResponse.BodyHandlers.ofString()));
   }
 
+  @Test void writtenMovieEvaluationStaysPrivateUntilRevealAndPreservesRecovery() throws Exception {
+    var owner=user(false);var peer=user(false);var outsider=user(false);
+    UUID rank=ranking(owner,"PRIVATE");membership(rank,peer,"READ","RATE_OWN");
+    UUID entry=seedRevealEntry(rank),round=seedRound(rank,entry,1,false,5000);
+    String base=COLLECTIONS+"/"+rank,write=base+"/rounds/"+round+"/rating/me";
+    String reviews=base+"/entries/"+entry+"/rounds/"+round+"/reviews";
+    String opinion="Synthetic review, no spoiler until reveal";
+    var created=rankingJsonAction(owner,"POST",write,JSON.createObjectNode().put("score",8).put("comment",opinion));
+    assertThat(created.status()).isEqualTo(201);
+    assertThat(created.body().path("comment").asText()).isEqualTo(opinion);
+    assertThat(request(reviews+"/me",owner.token(),Map.of()).body().path("comment").asText()).isEqualTo(opinion);
+    assertThat(request(reviews+"/me",peer.token(),Map.of()).body().path("comment").isMissingNode()).isTrue();
+    assertThat(request(reviews,peer.token(),Map.of()).body().path("items").size()).isZero();
+    assertThat(request(reviews,outsider.token(),Map.of()).status()).isEqualTo(404);
+    var scoreOnly=rankingJsonAction(owner,"PATCH",write,JSON.createObjectNode().put("score",9));
+    assertThat(scoreOnly.body().path("comment").asText()).isEqualTo(opinion);
+    jdbc.update("update ranking_movie_round set revealed=true where ranking_id=? and round_id=?",rank,round);
+    assertThat(request(reviews,peer.token(),Map.of()).body().at("/items/0/comment").asText()).isEqualTo(opinion);
+    assertThat(rankingJsonAction(owner,"DELETE",write,JSON.createObjectNode()).status()).isEqualTo(200);
+    assertThat(request(reviews+"/me",owner.token(),Map.of()).body().path("comment").isMissingNode()).isTrue();
+    var restored=rankingJsonAction(owner,"POST",write+"/restore",JSON.createObjectNode());
+    assertThat(restored.status()).isEqualTo(200);
+    assertThat(restored.body().path("comment").asText()).isEqualTo(opinion);
+    var cleared=rankingJsonAction(owner,"PATCH",write,JSON.createObjectNode().put("score",9).putNull("comment"));
+    assertThat(cleared.status()).isEqualTo(200);
+    assertThat(cleared.body().path("comment").isMissingNode()).isTrue();
+    assertThat(request(reviews,peer.token(),Map.of()).body().at("/items/0/comment").isMissingNode()).isTrue();
+  }
+
   @Test void premiumScopedStatisticsRecoveryMetadataAndDiagnosticsHttpContracts() throws Exception {
     var owner=user(false);
     var contributor=user(false);

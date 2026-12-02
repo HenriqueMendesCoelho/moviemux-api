@@ -8,11 +8,11 @@ import java.util.UUID;
 public final class CollectionRoundReviewsHttpDto {
  private CollectionRoundReviewsHttpDto(){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
- public record Review(UUID publicCode,String displayName,boolean deleted,boolean own,Integer score,OffsetDateTime createdAt,OffsetDateTime updatedAt,DisplayProgressionBadge progressionBadge,String avatarUrl){}
+ public record Review(UUID publicCode,String displayName,boolean deleted,boolean own,Integer score,OffsetDateTime createdAt,OffsetDateTime updatedAt,DisplayProgressionBadge progressionBadge,String avatarUrl,@JsonInclude(JsonInclude.Include.NON_NULL) String comment){ @Override public String toString(){return "ReviewProjection[redacted]";} }
  @JsonInclude(JsonInclude.Include.ALWAYS)
  public record Page(UUID roundId,Boolean revealed,List<Review> items,long total){}
  @JsonInclude(JsonInclude.Include.ALWAYS)
- public record Own(UUID roundId,boolean present,Integer score,OffsetDateTime recoverableUntil){}
- public static Page page(CollectionRoundReviews x){return new Page(x.roundId(),x.revealed(),x.items().stream().map(r->new Review(r.publicCode(),r.displayName(),r.deleted(),r.own(),r.score(),r.createdAt(),r.updatedAt(),r.progressionBadge(),r.avatarUrl())).toList(),x.total());}
- public static Own own(CollectionRoundReviews.OwnStatus x){return new Own(x.roundId(),x.present(),x.score(),x.recoverableUntil());}
+ public record Own(UUID roundId,boolean present,Integer score,OffsetDateTime recoverableUntil,@JsonInclude(JsonInclude.Include.NON_NULL) String comment){ @Override public String toString(){return "ReviewProjection[redacted]";} }
+ public static Page page(CollectionRoundReviews x){return new Page(x.roundId(),x.revealed(),x.items().stream().map(r->new Review(r.publicCode(),r.displayName(),r.deleted(),r.own(),r.score(),r.createdAt(),r.updatedAt(),r.progressionBadge(),r.avatarUrl(),r.comment())).toList(),x.total());}
+ public static Own own(CollectionRoundReviews.OwnStatus x){return new Own(x.roundId(),x.present(),x.score(),x.recoverableUntil(),x.comment());}
 }

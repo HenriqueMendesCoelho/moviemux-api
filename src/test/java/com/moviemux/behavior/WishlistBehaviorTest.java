@@ -71,8 +71,8 @@ class WishlistBehaviorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {0, 9})
-  void belowTenListsCreatesPrivateWishlist(int count) throws Exception {
+  @ValueSource(ints = {0, 29})
+  void belowThirtyListsCreatesPrivateWishlist(int count) throws Exception {
     when(repository.findByUserIdOrderByCreatedAtDesc(owner))
         .thenReturn(Collections.nCopies(count, wishlist(0)));
     when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -87,8 +87,8 @@ class WishlistBehaviorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {10, 11})
-  void tenOrMoreListsRejectWithoutWrite(int count) {
+  @ValueSource(ints = {30, 31})
+  void thirtyOrMoreListsRejectWithoutWrite(int count) {
     when(repository.findByUserIdOrderByCreatedAtDesc(owner))
         .thenReturn(Collections.nCopies(count, wishlist(0)));
     assertThatThrownBy(() -> create.execute(new CreateWishlistCommand("New", owner)))

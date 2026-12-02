@@ -1,0 +1,112 @@
+package com.moviemux.wishlist.application.spring.controller;
+
+import com.moviemux.wishlist.adapter.repository.postgres.WishlistFollowPostgres;
+import com.moviemux.wishlist.domain.model.FollowedWishlist;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.transaction.TransactionException;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/user/wishlist")
+public class WishlistFollowController {
+  private final WishlistFollowPostgres store;
+  public WishlistFollowController(WishlistFollowPostgres store) {
+    this.store = store;
+  }
+
+  @GetMapping("/followed")
+  public ResponseEntity<FollowedWishlist.Page> list(
+      HttpServletRequest request, @AuthenticationPrincipal(expression = "userid") UUID id,
+      @AuthenticationPrincipal UserDetails principal) {
+    UUID actor = actor(id, principal);
+    query(request, Set.of("after", "limit"));
+    String limit = request.getParameter("limit");
+    if (limit != null && (!limit.matches("[1-9][0-9]?") || Integer.parseInt(limit) > 50))
+      throw new Invalid();
+    String after = request.getParameter("after");
+    return ok(store.list(actor, after == null ? null : uuid(after),
+        limit == null ? 20 : Integer.parseInt(limit)));
+  }
+
+  @GetMapping("/{listId}/follow")
+  public ResponseEntity<FollowedWishlist.Status> status(
+      @PathVariable String listId, HttpServletRequest request,
+      @AuthenticationPrincipal(expression = "userid") UUID id,
+      @AuthenticationPrincipal UserDetails principal) {
+    query(request, Set.of());
+    var status = store.status(actor(id, principal), uuid(listId));
+    if (status == null) throw new Missing();
+    return ok(status);
+  }
+
+  @PutMapping("/{listId}/follow")
+  public ResponseEntity<FollowedWishlist.Status> follow(
+      @PathVariable String listId, HttpServletRequest request,
+      @RequestBody(required = false) Map<String, Object> body,
+      @AuthenticationPrincipal(expression = "userid") UUID id,
+      @AuthenticationPrincipal UserDetails principal) {
+    query(request, Set.of());
+    Boolean muted = null;
+    if (body != null && !body.isEmpty()) {
+      if (body.size() != 1 || !(body.get("muted") instanceof Boolean value)) throw new Invalid();
+      muted = value;
+    }
+    var status = store.follow(actor(id, principal), uuid(listId), muted);
+    if (status == null) throw new Missing();
+    return ok(status);
+  }
+
+  @DeleteMapping("/{listId}/follow")
+  public ResponseEntity<Void> unfollow(
+      @PathVariable String listId, HttpServletRequest request,
+      @AuthenticationPrincipal(expression = "userid") UUID id,
+      @AuthenticationPrincipal UserDetails principal) {
+    query(request, Set.of());
+    store.unfollow(actor(id, principal), uuid(listId));
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
+  private static UUID uuid(String value) {
+    if (value == null || !value.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
+      throw new Invalid();
+    return UUID.fromString(value);
+  }
+
+  private static UUID actor(UUID id, UserDetails principal) {
+    if (id == null || principal == null || !principal.isEnabled() || !principal.isAccountNonLocked()
+        || !principal.isAccountNonExpired() || !principal.isCredentialsNonExpired()) throw new Missing();
+    return id;
+  }
+
+  private static void query(HttpServletRequest request, Set<String> allowed) {
+    for (var entry : request.getParameterMap().entrySet()) {
+      if (!allowed.contains(entry.getKey()) || entry.getValue().length != 1) throw new Invalid();
+    }
+  }
+
+  private static <T> ResponseEntity<T> ok(T value) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);
+  }
+  private static class Invalid extends RuntimeException {}
+  private static class Missing extends RuntimeException {}
+
+  @ExceptionHandler(Invalid.class)
+  ResponseEntity<Map<String, String>> invalid() { return error(400, "invalid_request"); }
+  @ExceptionHandler(Missing.class)
+  ResponseEntity<Map<String, String>> missing() { return error(404, "not_found"); }
+  @ExceptionHandler({DataAccessException.class, TransactionException.class})
+  ResponseEntity<Map<String, String>> unavailable() { return error(500, "operation_failed"); }
+
+  private static ResponseEntity<Map<String, String>> error(int status, String code) {
+    return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+        .body(Map.of("code", "watchlist_follow." + code));
+  }
+}

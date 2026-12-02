@@ -38,7 +38,7 @@ public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoun
     ), rows as (
       select coalesce(m.membership_id,a.deleted_public_code) public_code,
         case when position('@' in u.name)=0 then u.name end display_name,
-        a.account_id is null deleted,coalesce(a.account_id=:actor,false) own,n.score,n.created_at,n.updated_at,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
+        a.account_id is null deleted,coalesce(a.account_id=:actor,false) own,n.score,n.comment,n.created_at,n.updated_at,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
       from eligible t join ranking_movie_rating n on n.ranking_id=t.ranking_id and n.round_id=t.round_id and t.revealed is true
       join ranking_author_identity a on a.ranking_id=n.ranking_id and a.author_id=n.author_id
       left join "user" u on u.id=a.account_id
@@ -63,14 +63,14 @@ public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoun
         UUID code=rs.getObject("public_code",UUID.class);
         if(code!=null)items.add(new Review(code,rs.getString("display_name"),rs.getBoolean("deleted"),rs.getBoolean("own"),
           rs.getObject("score",Integer.class),rs.getObject("created_at",OffsetDateTime.class),rs.getObject("updated_at",OffsetDateTime.class),
-          DisplayProgressionBadge.project(rs.getString("display_name"),rs.getBigDecimal("badge_xp"),rs.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(rs.getObject("avatar_version",UUID.class),rs.getString("display_name")):null));
+          DisplayProgressionBadge.project(rs.getString("display_name"),rs.getBigDecimal("badge_xp"),rs.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(rs.getObject("avatar_version",UUID.class),rs.getString("display_name")):null,rs.getString("comment")));
       }while(rs.next());
       return Optional.of(new CollectionRoundReviews(id,revealed,items,total));
     });
  }
  @Override public Optional<CollectionRoundReviews.OwnStatus> own(UUID collection,UUID actor,UUID entry,UUID round){
   return jdbc.query("""
-    select t.round_id,n.author_id is not null present,n.score,
+    select t.round_id,n.author_id is not null present,n.score,n.comment,
       case when n.author_id is null and r.archived_at is null and (r.owner_user_id=:actor or
         exists(select 1 from ranking_membership_grant grant_row where grant_row.ranking_id=r.id
           and grant_row.user_id=:actor and grant_row.capability='RATE_OWN'))
@@ -89,6 +89,6 @@ public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoun
       and (r.owner_user_id=:actor or exists(select 1 from ranking_membership_grant g
       where g.ranking_id=r.id and g.user_id=:actor and g.capability='READ'))
     """,Map.of("collection",collection,"actor",actor,"entry",entry,"round",round),
-    (rs,n)->new CollectionRoundReviews.OwnStatus(rs.getObject("round_id",UUID.class),rs.getBoolean("present"),rs.getObject("score",Integer.class),rs.getObject("recoverable_until",OffsetDateTime.class))).stream().findFirst();
+    (rs,n)->new CollectionRoundReviews.OwnStatus(rs.getObject("round_id",UUID.class),rs.getBoolean("present"),rs.getObject("score",Integer.class),rs.getObject("recoverable_until",OffsetDateTime.class),rs.getString("comment"))).stream().findFirst();
  }
 }
