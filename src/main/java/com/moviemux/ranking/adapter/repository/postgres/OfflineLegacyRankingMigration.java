@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * No source rows are updated, no effects emitted, and no scoring/null interpretation is invented.
  */
 public final class OfflineLegacyRankingMigration {
+  static final int REVIEWED_SCHEMA_VERSION = 44;
   private static final String KEY = "legacy-movies-v1";
   private static final List<String> TARGET_TABLES = List.of("ranking", "ranking_membership",
       "ranking_membership_grant", "ranking_author_identity", "ranking_movie_entry",
@@ -198,7 +199,7 @@ public final class OfflineLegacyRankingMigration {
   private LegacySource legacySource() {
     var versions = jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class);
     int latest = versions.size();
-    if (latest < 8 || latest > 39 || !versions.equals(java.util.stream.IntStream.rangeClosed(1, latest)
+    if (latest < 8 || latest > REVIEWED_SCHEMA_VERSION || !versions.equals(java.util.stream.IntStream.rangeClosed(1, latest)
         .mapToObj(Integer::toString).toList()))
       throw new IllegalStateException("migration.schema_version_mismatch");
     if (count("select count(*) from flyway_schema_history where not success") != 0)

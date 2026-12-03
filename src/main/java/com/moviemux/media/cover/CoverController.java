@@ -37,11 +37,11 @@ public class CoverController{
  private <T> ResponseEntity<T> ok(T body){return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).body(body);}
  private ResponseEntity<byte[]> jpeg(byte[] result){return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).contentLength(result.length)
    .cacheControl(CacheControl.noStore().cachePrivate()).header("X-Content-Type-Options","nosniff").body(result);}
- @GetMapping({"/movies/collections/{id}/cover","/user/wishlist/{id}/cover"})
+ @GetMapping({"/movies/collections/{id}/cover","/rankings/{id}/cover","/user/wishlist/{id}/cover"})
  public ResponseEntity<State> state(@PathVariable UUID id,HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
   empty(req);return ok(from(service.state(kind(req),actor(user,principal),id)));
  }
- @PutMapping({"/movies/collections/{id}/cover","/user/wishlist/{id}/cover"})
+ @PutMapping({"/movies/collections/{id}/cover","/rankings/{id}/cover","/user/wishlist/{id}/cover"})
  public ResponseEntity<State> upload(@PathVariable UUID id,HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
   UUID current=actor(user,principal);CoverKind kind=kind(req);
   if(req.getQueryString()!=null||req.getHeader("Content-Encoding")!=null)throw new AvatarFailure(INVALID_IMAGE);
@@ -54,17 +54,17 @@ public class CoverController{
    return ok(from(service.upload(kind,current,id,req.getContentType(),image)));
   }catch(IOException e){throw new AvatarFailure(INVALID_IMAGE);}
  }
- @DeleteMapping({"/movies/collections/{id}/cover","/user/wishlist/{id}/cover"})
+ @DeleteMapping({"/movies/collections/{id}/cover","/rankings/{id}/cover","/user/wishlist/{id}/cover"})
  public ResponseEntity<State> delete(@PathVariable UUID id,HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
   empty(req);return ok(from(service.remove(kind(req),actor(user,principal),id)));
  }
- @GetMapping({"/movies/collections/{id}/cover/image","/user/wishlist/{id}/cover/image"})
+ @GetMapping({"/movies/collections/{id}/cover/image","/rankings/{id}/cover/image","/user/wishlist/{id}/cover/image"})
  public ResponseEntity<byte[]> image(@PathVariable UUID id,HttpServletRequest req,@AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
   empty(req);return jpeg(service.image(kind(req),actor(user,principal),id));
  }
- @GetMapping("/public/movies/collections/{id}/cover/image")
+ @GetMapping({"/public/movies/collections/{id}/cover/image","/public/rankings/{id}/cover/image"})
  public ResponseEntity<byte[]> publicImage(@PathVariable UUID id,HttpServletRequest req){empty(req);return jpeg(service.publicImage(id,null));}
- @GetMapping("/public/movies/collections/shared/cover/image")
+ @GetMapping({"/public/movies/collections/shared/cover/image","/public/rankings/shared/cover/image"})
  public ResponseEntity<byte[]> sharedImage(HttpServletRequest req){
   empty(req);var headers=java.util.Collections.list(req.getHeaders("X-MovieMux-Share"));
   if(headers.size()!=1)throw new AvatarFailure(NOT_FOUND);
@@ -73,7 +73,7 @@ public class CoverController{
  @ExceptionHandler(AvatarFailure.class)
  public ResponseEntity<Map<String,String>> error(AvatarFailure e){
   int status=switch(e.reason()){case INVALID_IMAGE->400;case TOO_LARGE->413;case DISABLED,UNAVAILABLE->503;case RATE_LIMIT->429;case NOT_FOUND->404;};
-  return ResponseEntity.status(status).cacheControl(CacheControl.noStore().cachePrivate()).body(Map.of("code","cover."+e.reason().name().toLowerCase(Locale.ROOT)));
+  return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).cacheControl(CacheControl.noStore().cachePrivate()).header("X-Content-Type-Options","nosniff").body(Map.of("code","cover."+e.reason().name().toLowerCase(Locale.ROOT)));
  }
  @ExceptionHandler({DataAccessException.class,TransactionException.class})
  public ResponseEntity<Map<String,String>> unavailable(){return error(new AvatarFailure(UNAVAILABLE));}

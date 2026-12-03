@@ -42,7 +42,8 @@ public class SecurityConfig {
 			"/public/rankings/{rankingId}", "/public/rankings/{rankingId}/entries",
 			"/public/movies/collections/shared", "/public/movies/collections/shared/entries",
 			"/public/rankings/shared", "/public/rankings/shared/entries",
-			"/public/movies/collections/{rankingId}/cover/image", "/public/movies/collections/shared/cover/image"
+			"/public/movies/collections/{rankingId}/cover/image", "/public/movies/collections/shared/cover/image",
+			"/public/rankings/{rankingId}/cover/image", "/public/rankings/shared/cover/image"
 	};
 	private final UserDetailsService userDetailsService;
 	private final AuthenticationConfiguration authenticationConfiguration;

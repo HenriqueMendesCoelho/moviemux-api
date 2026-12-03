@@ -65,7 +65,7 @@ class FlywayMigrationIT {
     @Test
     void emptyDatabaseMigratesBeforeJpaValidationAndRestartDoesNotReapply() throws Exception {
         Flyway flyway = latestFlyway();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(43);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(44);
         assertThat(count("select count(*) from information_schema.tables where table_schema='" + schema + "'" )).isEqualTo(69);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
@@ -107,7 +107,7 @@ class FlywayMigrationIT {
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='38' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='39' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='40' and success")).isEqualTo(1);
-        for (int version=41; version<=43; version++)
+        for (int version=41; version<=44; version++)
             assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='"+version+"' and success")).isEqualTo(1);
         validateJpa();
         List<String> before = catalog();
@@ -126,7 +126,7 @@ class FlywayMigrationIT {
             st.execute("create schema " + absentSchema);
             try {
                 var absent = configuration().schemas(absentSchema).defaultSchema(absentSchema).load();
-                assertThat(absent.migrate().migrationsExecuted).isEqualTo(43);
+                assertThat(absent.migrate().migrationsExecuted).isEqualTo(44);
                 assertThat(count("select count(*) from pg_roles where rolname='moviemux_runtime'")).isZero();
                 assertThat(absent.migrate().migrationsExecuted).isZero();
             } finally {
@@ -139,7 +139,7 @@ class FlywayMigrationIT {
             st.execute("create role moviemux_runtime login password 'synthetic-migration-fixture'");
             try {
                 st.execute("grant usage on schema " + schema + " to moviemux_runtime");
-                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(21);
+                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(22);
                 assertThat(latestFlyway().migrate().migrationsExecuted).isZero();
 
                 // Real login, not SET ROLE or a privileged datasource.
@@ -151,7 +151,7 @@ class FlywayMigrationIT {
                         assertThat(who.getString(1)).isEqualTo("moviemux_runtime");
                         assertThat(who.getString(2)).isEqualTo("moviemux_runtime");
                     }
-                    for (String table : List.of("user_preferred_movie_collection", "ranking_movie_rating_recovery", "ranking_admission_request", "ranking_share_token", "ranking_movie_rating", "account_notification", "resource_cover_object", "collection_cover", "watchlist_cover", "user_wishlist_follow")) {
+                    for (String table : List.of("user_preferred_movie_collection", "ranking_movie_rating_recovery", "ranking_admission_request", "ranking_share_token", "account_notification", "resource_cover_object", "collection_cover", "watchlist_cover", "user_wishlist_follow")) {
                         for (String privilege : List.of("SELECT", "INSERT", "UPDATE", "DELETE")) {
                             try (var acl = r.executeQuery("select has_table_privilege(current_user,'"
                                     + table + "','" + privilege + "')")) {
@@ -267,12 +267,34 @@ class FlywayMigrationIT {
                             assertThat(acl.getBoolean(1)).isTrue();
                         }
                     }
+                    // Actual current-rating creation, recovery and expiry require INSERT/DELETE,
+                    // but the only legitimate edit changes score, comment and updated_at.
+                    for (String privilege : List.of("SELECT", "INSERT", "DELETE", "UPDATE", "TRUNCATE",
+                            "REFERENCES", "TRIGGER", "SELECT WITH GRANT OPTION", "INSERT WITH GRANT OPTION",
+                            "DELETE WITH GRANT OPTION", "UPDATE WITH GRANT OPTION")) {
+                        try (var acl = r.executeQuery("select has_table_privilege(current_user,'ranking_movie_rating','"
+                                + privilege + "')")) {
+                            assertThat(acl.next()).isTrue();
+                            assertThat(acl.getBoolean(1)).as("current rating " + privilege)
+                                    .isEqualTo(List.of("SELECT", "INSERT", "DELETE").contains(privilege));
+                        }
+                    }
+                    for (String column : List.of("ranking_id", "round_id", "author_id", "score",
+                            "comment", "created_at", "updated_at")) {
+                        try (var acl = r.executeQuery("select has_column_privilege(current_user,'ranking_movie_rating','"
+                                + column + "','UPDATE'), has_column_privilege(current_user,'ranking_movie_rating','"
+                                + column + "','UPDATE WITH GRANT OPTION')")) {
+                            assertThat(acl.next()).isTrue();
+                            assertThat(acl.getBoolean(1)).as("current rating column " + column)
+                                    .isEqualTo(List.of("score", "comment", "updated_at").contains(column));
+                            assertThat(acl.getBoolean(2)).isFalse();
+                        }
+                    }
                     try (var acl = r.executeQuery("select has_schema_privilege(current_user,current_schema(),'CREATE'), "
                             + "has_table_privilege(current_user,'flyway_schema_history','INSERT,UPDATE,DELETE'), "
-                            + "has_table_privilege(current_user,'legacy_board_cutover','INSERT,UPDATE,DELETE'), "
-                            + "has_table_privilege(current_user,'ranking_movie_rating','INSERT,UPDATE,DELETE')")) {
+                            + "has_table_privilege(current_user,'legacy_board_cutover','INSERT,UPDATE,DELETE')")) {
                         assertThat(acl.next()).isTrue();
-                        for (int column = 1; column <= 4; column++) assertThat(acl.getBoolean(column)).isFalse();
+                        for (int column = 1; column <= 3; column++) assertThat(acl.getBoolean(column)).isFalse();
                     }
                 }
                 assertThat(count("select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace "
@@ -434,7 +456,7 @@ class FlywayMigrationIT {
           st.execute("insert into ranking_membership_grant(ranking_id,user_id,capability) values ('"+rank+"','"+full+"','"+grant+"')");
         c.commit();c.setAutoCommit(true);
       }
-      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(18);
+      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(19);
       String grants=schema+".ranking_membership_grant";
       assertThat(count("select count(*) from "+grants+" where capability like 'REVEAL_%'")).isEqualTo(3);
       assertThat(count("select count(*) from "+grants+" where user_id='"+contributor+"' and capability='REVEAL_OWN_ENTRY'")).isEqualTo(1);
@@ -528,7 +550,7 @@ class FlywayMigrationIT {
         assertThat(historicalFlyway().migrate().migrationsExecuted).isZero();
         assertThat(catalog()).isEqualTo(before);
         assertThatThrownBy(this::validateJpa).hasMessageContaining("legacy_eligible");
-        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(42);
+        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(43);
         validateJpa();
         var upgraded = catalog();
 
@@ -613,7 +635,7 @@ class FlywayMigrationIT {
         Files.writeString(v1, migration.replace("varchar(100)", "varchar(101)"));
         Flyway changed = configuration().locations("filesystem:" + changedMigrations).load();
         assertThatThrownBy(changed::migrate).isInstanceOf(FlywayException.class).hasMessageContaining("checksum mismatch");
-        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where success")).isEqualTo(43);
+        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where success")).isEqualTo(44);
     }
 
     @Test
@@ -685,7 +707,7 @@ class FlywayMigrationIT {
         var first = CompletableFuture.supplyAsync(() -> migrateAfter(start));
         var second = CompletableFuture.supplyAsync(() -> migrateAfter(start));
         start.countDown();
-        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(43);
+        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(44);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='3' and success")).isEqualTo(1);
@@ -723,7 +745,7 @@ class FlywayMigrationIT {
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='35' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='36' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='37' and success")).isEqualTo(1);
-        for (int version=38; version<=43; version++)
+        for (int version=38; version<=44; version++)
             assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='"+version+"' and success")).isEqualTo(1);
     }
 

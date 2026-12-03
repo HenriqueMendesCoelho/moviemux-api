@@ -95,6 +95,12 @@ class CoverHttpIT {
    var r=http.send(b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofByteArray(body)).build(),HttpResponse.BodyHandlers.ofByteArray());
    return new Result(r.statusCode(),r.body(),r.headers().firstValue("Cache-Control").orElse(""),r.headers().firstValue("Content-Type").orElse(""));
  }
+ void assertDeniedImage(Result result)throws Exception{
+   assertThat(result.status()).isEqualTo(404);
+   assertThat(result.cache()).contains("no-store");
+   assertThat(result.contentType()).startsWith("application/json");
+   assertThat(result.json().required("code").asText()).isEqualTo("cover.not_found");
+ }
  Result json(Account a,String method,String path,String body)throws Exception{
    return request(a,method,path,body==null?null:"application/json",body==null?null:body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
  }
@@ -112,7 +118,10 @@ class CoverHttpIT {
    assertThat(request(owner,"PUT",path,"image/png",input).status()).isEqualTo(200);
    var current=json(owner,"GET",path,null).json().required("version").asText();
    assertThat(json(peer,"GET",path+"/image",null).status()).isEqualTo(200);
-   assertThat(json(outside,"GET",path+"/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(outside,"GET",path+"/image",null));
+   String alias="/rankings/"+ranking+"/cover";
+   assertDeniedImage(json(outside,"GET",alias+"/image",null));
+   assertThat(json(peer,"GET",alias+"/image",null).bytes()).isEqualTo(json(peer,"GET",path+"/image",null).bytes());
    assertThat(request(peer,"PUT",path,"image/png",input).status()).isEqualTo(404);
    UUID membership=jdbc.queryForObject("select membership_id from ranking_membership where ranking_id=? and user_id=?",UUID.class,UUID.fromString(ranking),peer.id());
    String grant="/movies/collections/"+ranking+"/members/by-membership/"+membership+"/capabilities";
@@ -123,17 +132,21 @@ class CoverHttpIT {
    assertThat(replacement.json().required("version").asText()).isNotEqualTo(current);
    assertThat(storage.objects.values()).allSatisfy(bytes->assertThat(bytes.length).isLessThanOrEqualTo(51_200));
    assertThat(json(owner,"PUT",grant,"{\"capabilities\":[\"EDIT_COVER\"]}").status()).isEqualTo(204);
-   assertThat(json(peer,"GET",path+"/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(peer,"GET",path+"/image",null));
    assertThat(request(peer,"PUT",path,"image/png",input).status()).isEqualTo(404);
    storage.failPut=true;assertThat(request(owner,"PUT",path,"image/png",input).status()).isEqualTo(503);
    storage.failPut=false;assertThat(json(owner,"GET",path,null).json().required("version")).isEqualTo(replacement.json().required("version"));
-   assertThat(json(null,"GET","/public/movies/collections/"+ranking+"/cover/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(null,"GET","/public/movies/collections/"+ranking+"/cover/image",null));
+   assertDeniedImage(json(null,"GET","/public/rankings/"+ranking+"/cover/image",null));
    jdbc.update("update ranking set visibility='PUBLIC' where id=?",UUID.fromString(ranking));
-   assertThat(json(null,"GET","/public/movies/collections/"+ranking+"/cover/image",null).status()).isEqualTo(200);
+   Result publicCanonical=json(null,"GET","/public/movies/collections/"+ranking+"/cover/image",null);
+   assertThat(publicCanonical.status()).isEqualTo(200);
+   assertThat(json(null,"GET","/public/rankings/"+ranking+"/cover/image",null).bytes()).isEqualTo(publicCanonical.bytes());
+   assertThat(json(null,"PUT","/public/rankings/"+ranking+"/cover/image",null).status()).isEqualTo(404);
    jdbc.update("update ranking set visibility='PRIVATE' where id=?",UUID.fromString(ranking));
-   assertThat(json(null,"GET","/public/movies/collections/"+ranking+"/cover/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(null,"GET","/public/movies/collections/"+ranking+"/cover/image",null));
    assertThat(json(owner,"DELETE",path,null).status()).isEqualTo(200);
-   assertThat(json(owner,"GET",path+"/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(owner,"GET",path+"/image",null));
    jdbc.update("update resource_cover_object set staged_at=now()-interval '20 minutes',next_attempt_at=now()-interval '1 second'");
    for(int i=0;i<10&&journal.cleanupOne(storage);i++){}
    assertThat(storage.objects).isEmpty();
@@ -143,13 +156,13 @@ class CoverHttpIT {
    jdbc.update("insert into user_wishlist(id,user_id,name,created_at,shareable) values(?,?,?,now(),false)",id,owner.id(),"Synthetic list");
    String path="/user/wishlist/"+id+"/cover";
    assertThat(request(owner,"PUT",path,"image/png",png()).status()).isEqualTo(200);
-   assertThat(json(visitor,"GET",path+"/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(visitor,"GET",path+"/image",null));
    jdbc.update("update user_wishlist set shareable=true where id=?",id);
    assertThat(json(visitor,"GET",path+"/image",null).status()).isEqualTo(200);
    assertThat(request(visitor,"PUT",path,"image/png",png()).status()).isEqualTo(404);
    assertThat(json(visitor,"DELETE",path,null).status()).isEqualTo(404);
    jdbc.update("delete from user_wishlist where id=?",id);
-   assertThat(json(owner,"GET",path+"/image",null).status()).isEqualTo(404);
+   assertDeniedImage(json(owner,"GET",path+"/image",null));
    jdbc.update("update resource_cover_object set staged_at=now()-interval '20 minutes',next_attempt_at=now()-interval '1 second'");
    assertThat(journal.cleanupOne(storage)).isTrue();assertThat(storage.objects).isEmpty();
  }

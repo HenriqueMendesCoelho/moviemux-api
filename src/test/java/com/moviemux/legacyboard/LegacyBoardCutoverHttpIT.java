@@ -135,7 +135,9 @@ class LegacyBoardCutoverHttpIT {
 
     jdbc.update("update movie set created_at=clock_timestamp()-interval '40 minutes' where id=?",movie);
     var operatorEnv=operatorEnvironment(owner.id(),ranking);
-    assertThat(JSON.readTree(operatorCommand("status",operatorEnv)).path("phase").asText()).isEqualTo("LEGACY");
+    var currentStatus=JSON.readTree(operatorCommand("status",operatorEnv));
+    assertThat(currentStatus.path("phase").asText()).isEqualTo("LEGACY");
+    assertThat(currentStatus.path("schemaVersion").asInt()).isEqualTo(44);
     var wrongTarget=new HashMap<>(operatorEnv);wrongTarget.put("MOVIEMUX_CUTOVER_EXPECTED_DATABASE","wrong_target");
     assertThatThrownBy(()->operatorCommand("fence",wrongTarget)).hasMessage("cutover.target_mismatch");
     var noAck=new HashMap<>(operatorEnv);noAck.remove("MOVIEMUX_CUTOVER_MAINTENANCE_ACK");

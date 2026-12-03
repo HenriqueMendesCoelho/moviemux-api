@@ -1207,13 +1207,15 @@ collections; watchlist ownership stays required. Current resource visibility,
 including live unlisted share-token authorization, governs reads. No direct
 bucket URL is exposed, and replacement cleanup uses bounded journal retry.
 
-### Next package schema (V40–V43)
+### Next package schema (V40–V44)
 
-The complete ordered migration set now contains 43 versions. V40 adds optional movie
+The complete ordered migration set now contains 44 versions. V40 adds optional movie
 rating comments to current and recovery rows, V41 adds the account notification inbox,
 V42 adds private resource cover storage, and V43 adds public-watchlist following and
 its scoped notification lifecycle. Discord history synchronization reuses the existing
-queue without a new migration. Historical migrations V1–V39 are unchanged.
+queue without a new migration. V44 narrows current rating UPDATE to score, comment
+and updated_at; SELECT, INSERT and DELETE remain required for rating operations.
+Historical migrations V1–V43 are unchanged.
 
 The Flyway login applies the migrations and the distinct application runtime role must
 remain `moviemux_runtime`, as the migration grants explicitly use that name. New cover
