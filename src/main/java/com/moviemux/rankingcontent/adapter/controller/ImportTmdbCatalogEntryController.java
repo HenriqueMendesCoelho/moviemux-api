@@ -73,6 +73,10 @@ public class ImportTmdbCatalogEntryController {
   @ExceptionHandler(ArchivedCatalogEntryException.class)
   public ResponseEntity<Map<String, String>> archived() { return error(HttpStatus.CONFLICT, "ranking.archived_read_only"); }
 
+  @ExceptionHandler(EntryRecoveryRequiredException.class)
+  public ResponseEntity<Map<String,String>> recoveryRequired(EntryRecoveryRequiredException failure) {
+    return AddExistingCatalogEntryController.recoveryReceipt(failure);
+  }
   @ExceptionHandler(ExpiredEntryRecoveryException.class)
   public ResponseEntity<Map<String, String>> expired() { return error(HttpStatus.CONFLICT, "ranking.entry_recovery_expired"); }
 

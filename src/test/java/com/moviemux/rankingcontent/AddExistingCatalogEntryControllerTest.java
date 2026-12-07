@@ -94,6 +94,31 @@ class AddExistingCatalogEntryControllerTest {
     assertThatThrownBy(()->controller.add(rank,null,user,new Principal(user,true,true,true,true))).isInstanceOf(InvalidCatalogEntryException.class);
     assertThatThrownBy(()->controller.add(rank,new AddExistingCatalogEntryController.CatalogRequest(movie),user,null)).isInstanceOf(RankingEntriesDeniedException.class);
   }
+  @Test void initialRecoveryIsExplicitNoStoreConflictAndConfirmedTokenIsTheOnlyMutation() throws Exception {
+    UUID token=UUID.randomUUID();
+    var calls=new AtomicInteger();
+    var mvc=mvc(new AddExistingCatalogEntry(){
+      public AddedCatalogEntry write(UUID r,UUID a,UUID m,String d){throw new EntryRecoveryRequiredException(entry,movie,token);}
+      public AddedCatalogEntry recover(UUID r,UUID a,UUID m,UUID t){
+        assertThat(t).isEqualTo(token); assertThat(m).isEqualTo(movie);
+        calls.incrementAndGet(); return new AddedCatalogEntry(entry,false);
+      }
+    });
+    mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(body()))
+        .andExpect(status().isConflict()).andExpect(header().string("Cache-Control","no-store"))
+        .andExpect(jsonPath("$.code").value("ranking.entry_recovery_required"))
+        .andExpect(jsonPath("$.entry_id").value(entry.toString()))
+        .andExpect(jsonPath("$.movie_id").value(movie.toString()))
+        .andExpect(jsonPath("$.removal_token").value(token.toString()));
+    assertThat(calls.get()).isZero();
+    String confirm=new ObjectMapper().writeValueAsString(Map.of("movie_id",movie,"recovery_token",token));
+    mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(confirm))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.entry_id").value(entry.toString()));
+    assertThat(calls.get()).isEqualTo(1);
+    String ambiguous=new ObjectMapper().writeValueAsString(Map.of("movie_id",movie,"recovery_token",token,"entry_description","draft"));
+    mvc.perform(post(path()).contentType(MediaType.APPLICATION_JSON).content(ambiguous)).andExpect(status().isBadRequest());
+    assertThat(calls.get()).isEqualTo(1);
+  }
   public static final class Principal extends User {
     private final UUID userid;
     Principal(UUID id,boolean enabled,boolean notExpired,boolean credentialsNotExpired,boolean notLocked){super("synthetic","unused",enabled,notExpired,credentialsNotExpired,notLocked,List.of());userid=id;}

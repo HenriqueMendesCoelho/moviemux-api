@@ -183,7 +183,10 @@ class EntryRecoveryHttpIT {
     var owner=user(false);var adder=user(false);UUID rank=ranking(owner,"PRIVATE");membership(rank,adder,"ADD_ENTRY");
     var item=fixture(rank,owner);var before=history();var removed=remove(rank,item.entry(),owner,0);
     assertState(removed,item.entry(),1,true);String old=removed.body().required("removal_token").asText();
-    var readded=readd(rank,item.movie(),adder);assertThat(readded.status()).isEqualTo(200);
+    var confirmation=readd(rank,item.movie(),adder);assertThat(confirmation.status()).isEqualTo(409);
+    assertThat(confirmation.body().required("code").asText()).isEqualTo("ranking.entry_recovery_required");
+    assertThat(confirmation.body().required("removal_token").asText()).isEqualTo(old);
+    var readded=call("POST","/rankings/"+rank+"/entries/catalog",adder.token(),"{\"movie_id\":\""+item.movie()+"\",\"recovery_token\":\""+old+"\"}");assertThat(readded.status()).isEqualTo(200);
     assertThat(fields(readded.body())).containsExactly("entry_id");assertThat(readded.body().required("entry_id").asText()).isEqualTo(item.entry().toString());
     assertState(preview(rank,item.entry(),owner),item.entry(),2,false);
     assertError(restore(rank,item.entry(),owner,old),409,"ranking.entry_state_stale");

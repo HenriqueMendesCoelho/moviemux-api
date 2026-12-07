@@ -432,18 +432,15 @@ permanent-loss warning before confirmation, in the selected interface language.
 
 Active owners or members with `REMOVE_ENTRY` can remove/restore any entry;
 `REMOVE_OWN_ENTRY` permits only their own persisted inclusions. READ is not an
-additional requirement. Re-including the same catalog movie with `ADD_ENTRY`
-before the deadline restores its existing history, not a duplicate entry/round.
+additional requirement. Re-including the same catalog movie with `ADD_ENTRY` before the deadline returns an explicit recovery receipt. Only a confirmed current token restores existing history; cancellation changes nothing.
 Archived rankings reject user mutations. Removed entries are absent from active
-entry/round reads and cannot receive ratings. At or after the database deadline,
-restore/re-inclusion is rejected even if physical cleanup has not yet run.
+entry/round reads and cannot receive ratings. At or after the database deadline, explicit recovery is rejected. A deliberate new inclusion atomically expires just that old contextual record and creates fresh history after cutover.
 
-Expiration is an explicit internal batch operation, not an HTTP endpoint,
-startup action or enabled scheduler. It removes only expired contextual
+Expiration remains internal, with a scoped V48 operation for deliberate re-inclusion and an optional bounded cleanup scheduler. Set `MOVIEMUX_COLLECTION_ENTRY_EXPIRY_ENABLED=true` only after backup and verifying the runtime role; the scheduler is off by default. It removes only expired contextual
 ratings/rounds/entries, never the global movie or other rankings. Legacy mapping
 receipts retain original IDs and a terminal purge marker; their live references
 are closed transactionally, and offline migration replay is blocked thereafter.
-Previously requested removals continue to expire even if their ranking is later archived; active archived history is not purged. Operational scheduling remains disabled pending cutover. Deleting accounts,
+Previously requested removals continue to expire even if their ranking is later archived; active archived history is not purged. The optional scheduler also requires ACTIVE cutover. Deleting accounts,
 individual ratings or ex-member ratings is not covered by this entry lifecycle.
 
 `GET /movies/collections/{rankingId}/rounds/{roundId}/rating/me` reads only the current

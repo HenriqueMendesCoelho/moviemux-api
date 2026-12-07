@@ -7,5 +7,6 @@ import java.util.UUID;
 @FunctionalInterface
 public interface AddExistingCatalogEntry {
   AddedCatalogEntry write(UUID rankingId, UUID actorUserId, UUID movieId, String entryDescription);
+  default AddedCatalogEntry recover(UUID rankingId, UUID actorUserId, UUID movieId, UUID recoveryToken){throw new com.moviemux.rankingcontent.domain.exception.ExpiredEntryRecoveryException();}
   default AddedCatalogEntry write(UUID rankingId, UUID actorUserId, UUID movieId){return write(rankingId,actorUserId,movieId,null);}
 }

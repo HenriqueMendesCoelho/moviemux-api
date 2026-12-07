@@ -254,7 +254,12 @@ class ExistingCatalogEntryHttpIT {
     assertError(contextRequest("GET","/rankings/"+rank+"/entries/"+entry+"/rounds",owner.token(),null),404,"ranking.not_found");
     for(String method:List.of("POST","PATCH"))
       assertError(contextRequest(method,"/rankings/"+rank+"/rounds/"+round+"/rating/me",owner.token(),"{\"score\":8}"),404,"ranking.not_found");
-    var restored=post(rank,owner.token(),body(movie));assertEntry(restored,200);assertThat(restored.body()).isEqualTo(added.body());
+    var confirmation=post(rank,owner.token(),body(movie));
+    assertThat(confirmation.status()).isEqualTo(409);
+    assertThat(confirmation.body().required("code").asText()).isEqualTo("ranking.entry_recovery_required");
+    assertThat(confirmation.body().required("entry_id").asText()).isEqualTo(entry.toString());
+    assertThat(confirmation.body().required("movie_id").asText()).isEqualTo(movie.toString());
+    var restored=post(rank,owner.token(),"{\"movie_id\":\""+movie+"\",\"recovery_token\":\""+confirmation.body().required("removal_token").asText()+"\"}");assertEntry(restored,200);assertThat(restored.body()).isEqualTo(added.body());
     assertThat(jdbc.queryForMap("select added_by_author_id,created_at,updated_at from "+table("ranking_movie_entry")+" where entry_id=?",entry)).isEqualTo(original);
     assertThat(jdbc.queryForObject("select count(*) from "+table("ranking_movie_entry")+" where entry_id=? and removed_at is null and removal_token is null and lifecycle_version=?",Integer.class,entry,removedVersion+1)).isEqualTo(1);
     assertThat(rows(List.of("ranking_movie_round","ranking_author_identity","ranking_movie_rating"))).isEqualTo(history);

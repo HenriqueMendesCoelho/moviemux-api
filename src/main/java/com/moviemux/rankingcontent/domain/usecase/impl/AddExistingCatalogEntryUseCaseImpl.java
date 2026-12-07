@@ -18,6 +18,11 @@ import org.springframework.transaction.annotation.Isolation;
 public class AddExistingCatalogEntryUseCaseImpl implements AddExistingCatalogEntryUseCase {
   private final AddExistingCatalogEntry entries;
   public AddExistingCatalogEntryUseCaseImpl(AddExistingCatalogEntry entries) { this.entries=Objects.requireNonNull(entries); }
+  @Override public AddedCatalogEntry recover(RankingActor actor,UUID rankingId,UUID movieId,UUID recoveryToken){
+    if(actor==null || !actor.accountEnabled() || rankingId==null) throw new RankingEntriesDeniedException();
+    if(movieId==null || recoveryToken==null) throw new InvalidCatalogEntryException();
+    return entries.recover(rankingId,actor.userId(),movieId,recoveryToken);
+  }
   @Override public AddedCatalogEntry execute(RankingActor actor, UUID rankingId, UUID movieId, String entryDescription) {
     if(actor==null || !actor.accountEnabled() || rankingId==null) throw new RankingEntriesDeniedException();
     if(movieId==null) throw new InvalidCatalogEntryException();

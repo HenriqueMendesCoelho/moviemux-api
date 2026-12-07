@@ -27,12 +27,25 @@ public class AddExistingCatalogEntryController {
     if(body==null || body.movieId()==null)throw new InvalidCatalogEntryException();
     var actor=new RankingActor(actorId,principal.isEnabled() && principal.isAccountNonLocked()
         && principal.isAccountNonExpired() && principal.isCredentialsNonExpired());
-    var result=useCase.execute(actor,rankingId,body.movieId(),parseDescription(body.entryDescription()));
+    if(body.recoveryToken()!=null && body.entryDescription()!=null)throw new InvalidCatalogEntryException();
+    var result=body.recoveryToken()==null
+        ? useCase.execute(actor,rankingId,body.movieId(),parseDescription(body.entryDescription()))
+        : useCase.recover(actor,rankingId,body.movieId(),body.recoveryToken());
     return ResponseEntity.status(result.created()?HttpStatus.CREATED:HttpStatus.OK).cacheControl(CacheControl.noStore())
         .body(new EntryResponse(result.entryId()));
   }
-  public record CatalogRequest(UUID movieId, JsonNode entryDescription) {
-    public CatalogRequest(UUID movieId){this(movieId,null);}
+  public record CatalogRequest(UUID movieId, JsonNode entryDescription, UUID recoveryToken) {
+    public CatalogRequest(UUID movieId){this(movieId,null,null);}
+    public CatalogRequest(UUID movieId,JsonNode description){this(movieId,description,null);}
+  }
+  @ExceptionHandler(EntryRecoveryRequiredException.class)
+  public ResponseEntity<Map<String,String>> recoveryRequired(EntryRecoveryRequiredException failure){
+    return recoveryReceipt(failure);
+  }
+  static ResponseEntity<Map<String,String>> recoveryReceipt(EntryRecoveryRequiredException failure){
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore()).body(Map.of(
+        "code","ranking.entry_recovery_required","entry_id",failure.entryId().toString(),
+        "movie_id",failure.movieId().toString(),"removal_token",failure.removalToken().toString()));
   }
   static String parseDescription(JsonNode node){
     if(node==null||node.isNull())return null;

@@ -19,7 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * No source rows are updated, no effects emitted, and no scoring/null interpretation is invented.
  */
 public final class OfflineLegacyRankingMigration {
-  static final int REVIEWED_SCHEMA_VERSION = 47;
+  static final int REVIEWED_SCHEMA_VERSION = 48;
   private static final String KEY = "legacy-movies-v1";
   private static final List<String> TARGET_TABLES = List.of("ranking", "ranking_membership",
       "ranking_membership_grant", "ranking_author_identity", "ranking_movie_entry",

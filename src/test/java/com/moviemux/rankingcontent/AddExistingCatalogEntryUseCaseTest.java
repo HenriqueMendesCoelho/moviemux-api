@@ -34,4 +34,25 @@ class AddExistingCatalogEntryUseCaseTest {
     assertThatThrownBy(()->new AddExistingCatalogEntryUseCaseImpl((r,a,m,d)->{throw new RankingEntriesDeniedException();}).execute(actor,rank,movie)).isInstanceOf(RankingEntriesDeniedException.class);
     assertThatThrownBy(()->new AddExistingCatalogEntryUseCaseImpl((r,a,m,d)->{throw new InvalidCatalogEntryException();}).execute(actor,rank,movie)).isInstanceOf(InvalidCatalogEntryException.class);
   }
+  @Test void recoveryValidatesPrincipalAndCurrentTokenAndNeverFallsThroughToFreshWrite() {
+    UUID token=UUID.randomUUID();
+    var writes=new com.moviemux.rankingcontent.domain.port.AddExistingCatalogEntry(){
+      public AddedCatalogEntry write(UUID r,UUID a,UUID m,String d){throw new AssertionError("Recovery never adds");}
+      public AddedCatalogEntry recover(UUID r,UUID a,UUID m,UUID t){
+        assertThat(r).isEqualTo(rank);assertThat(a).isEqualTo(user);assertThat(m).isEqualTo(movie);
+        assertThat(t).isEqualTo(token);return new AddedCatalogEntry(entry,false);
+      }
+    };
+    var useCase=new AddExistingCatalogEntryUseCaseImpl(writes);
+    assertThat(useCase.recover(actor,rank,movie,token)).isEqualTo(new AddedCatalogEntry(entry,false));
+    assertThatThrownBy(()->useCase.recover(null,rank,movie,token)).isInstanceOf(RankingEntriesDeniedException.class);
+    assertThatThrownBy(()->useCase.recover(new RankingActor(user,false),rank,movie,token)).isInstanceOf(RankingEntriesDeniedException.class);
+    assertThatThrownBy(()->useCase.recover(actor,null,movie,token)).isInstanceOf(RankingEntriesDeniedException.class);
+    assertThatThrownBy(()->useCase.recover(actor,rank,null,token)).isInstanceOf(InvalidCatalogEntryException.class);
+    assertThatThrownBy(()->useCase.recover(actor,rank,movie,null)).isInstanceOf(InvalidCatalogEntryException.class);
+    var unused=new AddExistingCatalogEntryUseCaseImpl((r,a,m,d)->{throw new AssertionError("Not adding");});
+    assertThatThrownBy(()->unused.recover(actor,rank,movie,token)).isInstanceOf(ExpiredEntryRecoveryException.class);
+    com.moviemux.rankingcontent.domain.usecase.AddExistingCatalogEntryUseCase defaultUseCase=(a,r,m,d)->new AddedCatalogEntry(entry,true);
+    assertThatThrownBy(()->defaultUseCase.recover(actor,rank,movie,token)).isInstanceOf(ExpiredEntryRecoveryException.class);
+  }
 }
