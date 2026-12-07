@@ -1220,3 +1220,14 @@ flags stay disabled by default; activate only after backup, verification and exp
 release approval. The runtime role receives scoped DML for the new tables, not schema
 ownership or migration privilege. Follow notifications are emitted only for actual new
 unique additions to public followed lists and are removed on unfollow or loss of access.
+
+Collection Discord presentation (V49): owners of a configured integration can set the optional
+Discord role ID and webhook message display name independently of the webhook destination.
+A post for a newly inserted round can mention the configured role, including while ratings are
+concealed; role changes invalidate older queued notification eligibility. History synchronization,
+manual retries and updates of existing messages do not ping roles. Name changes apply to newly
+created messages only. Existing embeds are updated in place by the normal explicit history
+synchronization; they are never reposted by a settings change. Poster images use the canonical
+TMDB CDN; unknown or external image URLs are omitted. Delivery diagnostics require both
+`MOVIEMUX_COLLECTION_DISCORD_ENABLED=true` and `SCHEDULING_ENABLED=true`, a valid integration
+key and the active contextual cutover phase.

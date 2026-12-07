@@ -2,6 +2,7 @@ package com.moviemux.ranking.adapter.repository.postgres;
 
 import com.moviemux.ranking.domain.exception.*;
 import com.moviemux.ranking.domain.model.CollectionIntegrationStatus;
+import com.moviemux.ranking.domain.model.CollectionDiscordPresentation;
 import com.moviemux.ranking.domain.model.CollectionIntegrationDiagnostics;
 import com.moviemux.ranking.domain.model.CollectionDiscordBackfill.*;
 import com.moviemux.ranking.domain.port.CollectionIntegrationCommands;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -22,10 +24,16 @@ public class CollectionIntegrationPostgresAdapter implements CollectionIntegrati
   private final JdbcTemplate jdbc;
   private final String key;
   private final boolean dispatchEnabled;
+  @Autowired
   public CollectionIntegrationPostgresAdapter(JdbcTemplate jdbc,
       @Value("${MOVIEMUX_COLLECTION_INTEGRATION_KEY:}") String key,
-      @Value("${moviemux.collection-discord.enabled:false}") boolean dispatchEnabled) {
-    this.jdbc = jdbc; this.key = key; this.dispatchEnabled=dispatchEnabled;
+      @Value("${moviemux.collection-discord.enabled:false}") boolean dispatchEnabled,
+      @Value("${scheduling.enabled:false}") boolean schedulingEnabled) {
+    this.jdbc = jdbc; this.key = key; this.dispatchEnabled=dispatchEnabled && schedulingEnabled;
+  }
+  // Explicit synthetic fixture constructor; Spring uses both live dispatch flags.
+  public CollectionIntegrationPostgresAdapter(JdbcTemplate jdbc,String key,boolean dispatchEnabled) {
+    this(jdbc,key,dispatchEnabled,true);
   }
   private record Owner(UUID user, boolean archived) {}
   private Owner requireOwner(UUID ranking, UUID actor, boolean mutation) {
@@ -47,6 +55,8 @@ public class CollectionIntegrationPostgresAdapter implements CollectionIntegrati
     boolean configured=Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from collection_integration where ranking_id=? and provider='DISCORD')",
         Boolean.class,ranking));
+    boolean enabled=configured && dispatchEnabled && !current.archived() && keyAvailable()
+        && "ACTIVE".equals(jdbc.queryForObject("select current_legacy_board_phase()",String.class));
     return jdbc.queryForObject("""
         select count(*) filter(where q.attempts<8 and q.creation_claim is null) pending,
           count(*) filter(where q.attempts>=8 and q.creation_claim is null) exhausted,
@@ -55,7 +65,7 @@ public class CollectionIntegrationPostgresAdapter implements CollectionIntegrati
           on c.ranking_id=q.ranking_id and c.provider=q.provider and c.revision=q.revision
         join ranking_movie_round t on t.ranking_id=q.ranking_id and t.round_id=q.round_id and t.revealed is true
         where q.ranking_id=? and q.provider='DISCORD'
-        """,(rs,n)->new CollectionIntegrationDiagnostics(configured,dispatchEnabled&&!current.archived(),
+        """,(rs,n)->new CollectionIntegrationDiagnostics(configured,enabled,
           rs.getLong("pending"),rs.getLong("exhausted"),rs.getLong("reserved")),ranking);
   }
   // No rating or provider message identifier is selected. Concealed rounds return a neutral status.
@@ -162,7 +172,7 @@ public class CollectionIntegrationPostgresAdapter implements CollectionIntegrati
       if (state.attempts() < 8) return ResultStatus.ALREADY_QUEUED;
       int reset = jdbc.update("""
           update collection_integration_refresh
-          set generation=generation+1,attempts=0,due_at=clock_timestamp()
+          set generation=generation+1,attempts=0,due_at=clock_timestamp(),mention_role_id=null
           where ranking_id=? and provider='DISCORD' and revision=? and round_id=?
             and attempts>=8 and creation_claim is null
           """, ranking, revision, state.roundId());
@@ -194,6 +204,35 @@ public class CollectionIntegrationPostgresAdapter implements CollectionIntegrati
 
   private static CollectionIntegrationException failure(CollectionIntegrationException.Reason reason) {
     return new CollectionIntegrationException(reason);
+  }
+
+  @Override
+  public CollectionDiscordPresentation presentation(UUID ranking, UUID owner) {
+    requireOwner(ranking, owner, false);
+    return readPresentation(ranking);
+  }
+  private CollectionDiscordPresentation readPresentation(UUID ranking) {
+    return jdbc.query("select role_id,bot_name from collection_integration where ranking_id=? and provider='DISCORD'",
+        (rs,n)->new CollectionDiscordPresentation(rs.getString(1),rs.getString(2)),ranking)
+        .stream().findFirst().orElseThrow(()->failure(CollectionIntegrationException.Reason.NOT_CONFIGURED));
+  }
+  @Override
+  public CollectionDiscordPresentation configurePresentation(UUID ranking,UUID owner,CollectionDiscordPresentation presentation) {
+    requireOwner(ranking,owner,true);
+    var previous=readPresentation(ranking);
+    int updated=jdbc.update("""
+        update collection_integration set role_id=?,bot_name=?
+        where ranking_id=? and provider='DISCORD'
+        """,presentation.roleId(),presentation.botName(),ranking);
+    if(updated!=1)throw failure(CollectionIntegrationException.Reason.NOT_CONFIGURED);
+    // Any role change invalidates older announcement eligibility (including clear/re-add).
+    // Never create jobs, retry sends or modify known message mappings for a settings change.
+    if(!java.util.Objects.equals(previous.roleId(),presentation.roleId()))
+      jdbc.update("""
+          update collection_integration_refresh set mention_role_id=null
+          where ranking_id=? and provider='DISCORD' and mention_role_id is not null
+          """,ranking);
+    return readPresentation(ranking);
   }
 
   public CollectionIntegrationStatus status(UUID ranking, UUID owner) {

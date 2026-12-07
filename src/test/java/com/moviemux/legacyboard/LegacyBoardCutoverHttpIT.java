@@ -137,7 +137,7 @@ class LegacyBoardCutoverHttpIT {
     var operatorEnv=operatorEnvironment(owner.id(),ranking);
     var currentStatus=JSON.readTree(operatorCommand("status",operatorEnv));
     assertThat(currentStatus.path("phase").asText()).isEqualTo("LEGACY");
-    assertThat(currentStatus.path("schemaVersion").asInt()).isEqualTo(48);
+    assertThat(currentStatus.path("schemaVersion").asInt()).isEqualTo(49);
     var wrongTarget=new HashMap<>(operatorEnv);wrongTarget.put("MOVIEMUX_CUTOVER_EXPECTED_DATABASE","wrong_target");
     assertThatThrownBy(()->operatorCommand("fence",wrongTarget)).hasMessage("cutover.target_mismatch");
     var noAck=new HashMap<>(operatorEnv);noAck.remove("MOVIEMUX_CUTOVER_MAINTENANCE_ACK");
@@ -174,6 +174,24 @@ class LegacyBoardCutoverHttpIT {
     assertThat(integrations.statusCode()).isEqualTo(200);
     assertThat(integrations.body()).contains("DISCORD","true").doesNotContain("synthetic_token");
     assertCode(call("GET","/movies/collections/"+ranking+"/integrations",member.token(),null),404,"ranking.not_found");
+    String presentation="/movies/collections/"+ranking+"/integrations/discord/presentation";
+    var options=call("GET",presentation,owner.token(),null);
+    assertThat(options.statusCode()).isEqualTo(200);
+    assertThat(options.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(JSON.readTree(options.body())).isEqualTo(JSON.readTree("{\"role_id\":null,\"bot_name\":null}"));
+    assertCode(call("GET",presentation,member.token(),null),404,"ranking.not_found");
+    String configured="{\"role_id\":\"123456789012345678\",\"bot_name\":\"CineKronusBot\"}";
+    UUID presentationRevision=jdbc.queryForObject("select revision from collection_integration where ranking_id=?",UUID.class,ranking);
+    var presentationUpdate=call("PATCH",presentation,owner.token(),configured);
+    assertThat(presentationUpdate.statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(presentationUpdate.body())).isEqualTo(JSON.readTree(configured));
+    assertCode(call("PATCH",presentation,member.token(),configured),404,"ranking.not_found");
+    assertCode(call("PATCH",presentation,owner.token(),"{\"role_id\":1,\"bot_name\":null}"),400,"integration.invalid_discord_presentation");
+    assertThat(jdbc.queryForObject("select revision from collection_integration where ranking_id=?",UUID.class,ranking)).isEqualTo(presentationRevision);
+    assertThat(jdbc.queryForObject("select remote_message_id from collection_integration_message where ranking_id=?",String.class,ranking))
+        .isEqualTo("123456789012345678");
+    assertThat(call("PATCH",presentation,owner.token(),"{\"role_id\":null,\"bot_name\":null}").statusCode()).isEqualTo(200);
+
     assertCode(call("GET","/movie/"+movie,member.token(),null),410,"movie.legacy_board_retired");
     assertCode(call("PATCH","/movie/note/"+movie+"/update",member.token(),noteBody),410,"movie.legacy_board_retired");
     assertThat(call("GET","/movie/genres",member.token(),null).statusCode()).isEqualTo(baselineGenre);
@@ -212,17 +230,17 @@ class LegacyBoardCutoverHttpIT {
     assertThat(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=?",Long.class,ranking)).isEqualTo(1L);
     refresh.dispatchBatch();
     assertThat(messageIds).containsExactly("123456789012345678");
-    assertThat(JSON.writeValueAsString(sent.getFirst())).doesNotContain("Rating:", "\"name\":\"Synthetic\"");
+    assertThat(JSON.writeValueAsString(sent.getFirst())).doesNotContain("Nota:", "\"name\":\"Synthetic\"");
     jdbc.update("update ranking_movie_round set revealed=true where ranking_id=? and round_id=?",ranking,round);
     refresh.dispatchBatch();
     assertThat(messageIds).containsExactly("123456789012345678","123456789012345678");
-    assertThat(JSON.writeValueAsString(sent.getLast())).contains("Rating: 9.0","Synthetic");
+    assertThat(JSON.writeValueAsString(sent.getLast())).contains("Nota: 9.0","Synthetic");
     jdbc.update("update ranking_movie_rating set score=7 where ranking_id=? and round_id=?",ranking,round);
     refresh.dispatchBatch();
-    assertThat(JSON.writeValueAsString(sent.getLast())).contains("Rating: 7.0").doesNotContain("Rating: 9.0");
+    assertThat(JSON.writeValueAsString(sent.getLast())).contains("Nota: 7.0").doesNotContain("Nota: 9.0");
     jdbc.update("delete from ranking_movie_rating where ranking_id=? and round_id=?",ranking,round);
     refresh.dispatchBatch();
-    assertThat(JSON.writeValueAsString(sent.getLast())).doesNotContain("Rating:", "\"name\":\"Synthetic\"");
+    assertThat(JSON.writeValueAsString(sent.getLast())).doesNotContain("Nota:", "\"name\":\"Synthetic\"");
     assertThat(messageIds).containsOnly("123456789012345678");
     assertThat(jdbc.queryForObject("select note from movie_note where movie_id=?",Integer.class,movie)).isEqualTo(8);
     assertThat(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=?",Long.class,ranking)).isZero();

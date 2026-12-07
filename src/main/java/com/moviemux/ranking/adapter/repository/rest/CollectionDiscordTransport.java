@@ -10,7 +10,7 @@ import java.time.Duration;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/** Fixed Discord webhook origin; no redirect, no mentions, no credential-bearing error. */
+/** Fixed Discord webhook origin; no redirect, explicit mention allowlists, no credential-bearing error. */
 @Component
 public class CollectionDiscordTransport {
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))

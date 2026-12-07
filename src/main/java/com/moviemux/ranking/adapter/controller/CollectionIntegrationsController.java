@@ -64,6 +64,7 @@ public class CollectionIntegrationsController {
   @ExceptionHandler(CollectionIntegrationException.class)
   public ResponseEntity<Map<String,String>> failed(CollectionIntegrationException failure) {
     return switch (failure.reason()) {
+      case INVALID_PRESENTATION -> error(HttpStatus.BAD_REQUEST, "integration.invalid_discord_presentation");
       case INVALID_WEBHOOK -> error(HttpStatus.BAD_REQUEST,"integration.invalid_discord_webhook");
       case KEY_UNAVAILABLE -> error(HttpStatus.SERVICE_UNAVAILABLE,"integration.key_unavailable");
       case INVALID_BACKFILL -> error(HttpStatus.BAD_REQUEST,"integration.invalid_backfill");

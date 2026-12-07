@@ -18,6 +18,24 @@ class KitTmdbMovieDetailsProviderTest {
     assertThat(candidate.englishUrlTrailer()).isEqualTo("https://www.youtube.com/watch?v=En5QZmL5R1s");
   }
 
+  @Test void missingLocalizedTrailerAndBlankOptionalMetadataBecomeAbsent() {
+    var provider=new KitTmdbMovieDetailsProvider(id->MovieSummary.builder().tmdbId(id)
+        .imdbId("tt3520418").portugueseTitle("Ainda Estamos Aqui").englishTitle("We Are Still Here")
+        .originalTitle("We Are Still Here").director("Ted Geoghegan")
+        .urlImageEnglish("/mAczE7FFRa8WWiJBK2l3CPnGW3Q.jpg")
+        .portugueseUrlTrailer("").englishUrlTrailer("FDJbCMvv9IU").description(" ").build());
+    var candidate=provider.fetch(291272L);
+    assertThat(candidate.tmdbId()).isEqualTo(291272L);
+    assertThat(candidate.portugueseUrlTrailer()).isNull();
+    assertThat(candidate.englishUrlTrailer()).isEqualTo("https://www.youtube.com/watch?v=FDJbCMvv9IU");
+    assertThat(candidate.description()).isNull();
+    var blank=new KitTmdbMovieDetailsProvider(id->MovieSummary.builder().tmdbId(id)
+        .imdbId("").portugueseTitle(" ").englishTitle("").originalTitle("").director("")
+        .urlImageEnglish("").portugueseUrlTrailer(" ").englishUrlTrailer("").description("").build()).fetch(ID);
+    assertThat(blank).isEqualTo(new com.moviemux.rankingcontent.domain.model.TmdbMovieCandidate(
+        ID,null,null,null,null,null,null,null,null,null,null,null));
+  }
+
   @Test void absoluteNullAndMalformedMediaAreNotReinterpreted() {
     for(String value:new String[]{null,"https://image.tmdb.org/t/p/original/existing.jpg","https://www.youtube.com/watch?v=HRyy_FdyieU",
         "/../unsafe.jpg","//example.invalid/poster.jpg","/poster.jpg?x=1","relative.jpg","javascript:alert(1)","https://user:pass@example.invalid/x","not-a-video!","x/y?z=12345"}) {

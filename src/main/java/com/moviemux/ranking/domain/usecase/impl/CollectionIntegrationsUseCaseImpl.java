@@ -40,6 +40,16 @@ public class CollectionIntegrationsUseCaseImpl implements CollectionIntegrations
   private static CollectionIntegrationException invalidBackfill() {
     return new CollectionIntegrationException(CollectionIntegrationException.Reason.INVALID_BACKFILL);
   }
+  public CollectionDiscordPresentation presentation(RankingActor actor, UUID ranking) {
+    return commands.presentation(ranking, currentActor(actor, ranking));
+  }
+  public CollectionDiscordPresentation configurePresentation(RankingActor actor, UUID ranking,
+      CollectionDiscordPresentation presentation) {
+    UUID owner=currentActor(actor,ranking);
+    if (presentation == null)
+      throw new CollectionIntegrationException(CollectionIntegrationException.Reason.INVALID_PRESENTATION);
+    return commands.configurePresentation(ranking, owner, presentation);
+  }
   public CollectionIntegrationStatus status(RankingActor actor, UUID ranking) {
     return commands.status(ranking, currentActor(actor, ranking));
   }

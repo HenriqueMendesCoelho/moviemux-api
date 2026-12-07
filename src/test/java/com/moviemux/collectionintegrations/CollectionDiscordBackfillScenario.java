@@ -8,8 +8,10 @@ import com.moviemux.ranking.domain.exception.RankingAccessDeniedException;
 import com.moviemux.ranking.domain.exception.RankingArchivedReadOnlyException;
 import com.moviemux.ranking.domain.model.CollectionDiscordBackfill.*;
 import com.moviemux.ranking.domain.model.RankingActor;
+import com.moviemux.ranking.domain.model.CollectionDiscordPresentation;
 import com.moviemux.ranking.domain.usecase.impl.CollectionIntegrationsUseCaseImpl;
 import java.net.URI;
+import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -137,7 +139,7 @@ public final class CollectionDiscordBackfillScenario {
     check(sent.stream().anyMatch(s -> KNOWN.equals(s.messageId())),"known message uses update");
     equal(sent.stream().filter(s -> s.messageId()==null).count(),2L,"no duplicate creation for mapped row");
     Send concealed=sent.stream().filter(s -> s.payload().toString().contains("Hidden")).findFirst().orElseThrow();
-    check(!concealed.payload().toString().contains("Synthetic voter") && !concealed.payload().toString().contains("Rating:"),
+    check(!concealed.payload().toString().contains("Synthetic voter") && !concealed.payload().toString().contains("Nota:"),
         "concealed payload no rating or aggregate");
     equal(concealed.payload().get("allowed_mentions"),Map.of("parse",List.of()),"no provider mentions");
     equal(queue(authorized,ranking,revision,Mode.SEND_MISSING,missing.round()).items().getFirst().status(),
@@ -145,6 +147,75 @@ public final class CollectionDiscordBackfillScenario {
     equal(preview(authorized,ranking,50,null,hidden.entry()).items().getFirst().status(),Status.CONCEALED,
         "concealed delivery still redacted");
 
+    // Presentation settings are independent of destination revisions and mappings.
+    String role="123456789012345678", otherRole="123456789012345679";
+    var options=new CollectionDiscordPresentation(role,"CineKronusBot");
+    equal(tx.execute(s->useCase.presentation(authorized,ranking)),new CollectionDiscordPresentation(null,null),"default optional settings");
+    expect(RankingAccessDeniedException.class,()->tx.execute(s->useCase.presentation(new RankingActor(member,true),ranking)));
+    expect(RankingAccessDeniedException.class,()->tx.execute(s->useCase.configurePresentation(new RankingActor(outsider,true,true),ranking,options)));
+    failure(()->tx.execute(s->useCase.presentation(new RankingActor(outsider,true),foreign)),CollectionIntegrationException.Reason.NOT_CONFIGURED);
+    long jobsBefore=queueCount(ranking);
+    long mappingsBefore=jdbc.queryForObject("select count(*) from collection_integration_message where ranking_id=?",Long.class,ranking);
+    byte[] encryptedBefore=jdbc.queryForObject("select encrypted_secret from collection_integration where ranking_id=?",byte[].class,ranking);
+    equal(tx.execute(s->useCase.configurePresentation(authorized,ranking,options)),options,"settings saved");
+    equal(queueCount(ranking),jobsBefore,"settings do not enqueue");
+    equal(jdbc.queryForObject("select count(*) from collection_integration_message where ranking_id=?",Long.class,ranking),mappingsBefore,"known mappings preserved");
+    equal(preview(authorized,ranking,50,null,null).revision(),revision,"presentation does not rotate");
+    check(Arrays.equals(encryptedBefore,jdbc.queryForObject("select encrypted_secret from collection_integration where ranking_id=?",byte[].class,ranking)),"encrypted destination preserved");
+    equal(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=? and mention_role_id is not null",Long.class,ranking),0L,"old queue not retroactive");
+
+    Film fresh=film(ranking,"New film",false,false);
+    jdbc.update("""
+        update ranking_movie_entry set added_by_author_id=?,created_at=? where ranking_id=? and entry_id=?
+        """,author,OffsetDateTime.parse("2026-12-07T00:01:00Z"),ranking,fresh.entry());
+    jdbc.update("update movie set url_image='/synthetic.jpg' where id=(select movie_id from ranking_movie_entry where ranking_id=? and entry_id=?)",ranking,fresh.entry());
+    jdbc.update("insert into ranking_movie_rating(ranking_id,round_id,author_id,score,comment,created_at) values (?,?,?,9,'Private review',now())",ranking,fresh.round(),author);
+    equal(jdbc.queryForObject("select mention_role_id from collection_integration_refresh where ranking_id=? and round_id=?",String.class,ranking,fresh.round()),role,"new hidden round retains original role through coalesced rating");
+    new CollectionDiscordRefreshPostgresAdapter(jdbc,tx,fake,KEY).dispatchBatch();
+    equal(sent.size(),4,"automatic first delivery");
+    var freshBody=sent.getLast().payload();
+    equal(freshBody.get("content"),"<@&"+role+">","only configured role mentioned");
+    equal(freshBody.get("allowed_mentions"),Map.of("parse",List.of(),"roles",List.of(role)),"explicit role allowlist");
+    equal(freshBody.get("username"),"CineKronusBot","new message username");
+    check(freshBody.toString().contains("https://www.moviemux.com/movies/collections/"+ranking+"/films/"+fresh.entry()),"contextual link");
+    check(freshBody.toString().contains("https://image.tmdb.org/t/p/original/synthetic.jpg"),"canonical poster");
+    check(freshBody.toString().contains("Cadastrado por: Synthetic voter")&&freshBody.toString().contains("2026-12-07T00:01:00Z"),"scoped author and timestamp");
+    check(!freshBody.toString().contains("Private review")&&!freshBody.toString().contains("Nota:"),"concealed score/comment remain private");
+    String freshRemote=jdbc.queryForObject("select remote_message_id from collection_integration_message where ranking_id=? and round_id=?",String.class,ranking,fresh.round());
+    jdbc.update("update ranking_movie_round set revealed=true where ranking_id=? and round_id=?",ranking,fresh.round());
+    new CollectionDiscordRefreshPostgresAdapter(jdbc,tx,fake,KEY).dispatchBatch();
+    equal(sent.size(),5,"reveal edit");
+    equal(sent.getLast().messageId(),freshRemote,"existing message edit");
+    check(!sent.getLast().payload().containsKey("username")&&!sent.getLast().payload().containsKey("content"),"edit does not override username or re-ping");
+    equal(sent.getLast().payload().get("allowed_mentions"),Map.of("parse",List.of()),"no update mentions");
+    check(sent.getLast().payload().toString().contains("Nota: 9.0")&&sent.getLast().payload().toString().contains("Private review"),"revealed review rendered");
+
+    Film stale=film(ranking,"Role changed pending",true,false);
+    tx.execute(s->useCase.configurePresentation(authorized,ranking,new CollectionDiscordPresentation(otherRole,"CineKronusBot")));
+    tx.execute(s->useCase.configurePresentation(authorized,ranking,options));
+    equal(jdbc.queryForObject("select mention_role_id from collection_integration_refresh where ranking_id=? and round_id=?",String.class,ranking,stale.round()),null,"role change and revert invalidates old role eligibility");
+    new CollectionDiscordRefreshPostgresAdapter(jdbc,tx,fake,KEY).dispatchBatch();
+    equal(sent.size(),6,"stale role work still delivered");
+    equal(sent.getLast().payload().get("allowed_mentions"),Map.of("parse",List.of()),"stale role not pinged");
+
+    Film canceled=film(ranking,"Removed before sending",false,false);
+    jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),ranking,canceled.entry());
+    new CollectionDiscordRefreshPostgresAdapter(jdbc,tx,fake,KEY).dispatchBatch();
+    equal(sent.size(),6,"removal before creation never posts");
+    equal(jdbc.queryForObject("select count(*) from collection_integration_refresh where ranking_id=? and round_id=?",Long.class,ranking,canceled.round()),0L,"removed work drained");
+
+    Film restored=film(ranking,"Restored before sending",false,false);
+    jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),ranking,restored.entry());
+    jdbc.update("update ranking_movie_entry set removed_at=null,removal_token=null where ranking_id=? and entry_id=?",ranking,restored.entry());
+    new CollectionDiscordRefreshPostgresAdapter(jdbc,tx,fake,KEY).dispatchBatch();
+    equal(sent.size(),7,"restoration before creation still delivers ordinary embed");
+    equal(sent.getLast().payload().get("allowed_mentions"),Map.of("parse",List.of()),"restoration is not new notification");
+
+    var schedulerDisabled=new CollectionIntegrationsUseCaseImpl(new CollectionIntegrationPostgresAdapter(jdbc,KEY,true,false));
+    equal(tx.execute(s->schedulerDisabled.diagnostics(authorized,ranking)).dispatchEnabled(),false,"diagnostics respect global scheduler");
+    equal(tx.execute(s->schedulerDisabled.previewDiscordBackfill(authorized,ranking,50,null,null)).dispatchEnabled(),false,"preview respects global scheduler");
+    failure(()->tx.execute(s->schedulerDisabled.queueDiscordBackfill(authorized,ranking,revision,List.of(known.round()),Mode.REFRESH_EXISTING)),CollectionIntegrationException.Reason.DISPATCH_DISABLED);
+    equal(tx.execute(s->useCase.configurePresentation(authorized,ranking,new CollectionDiscordPresentation(null,null))),new CollectionDiscordPresentation(null,null),"clear options");
     var disabled = new CollectionIntegrationsUseCaseImpl(new CollectionIntegrationPostgresAdapter(jdbc,KEY,false));
     equal(tx.execute(s -> disabled.previewDiscordBackfill(authorized,ranking,50,null,null)).dispatchEnabled(),false,"flag respected");
     failure(() -> tx.execute(s -> disabled.queueDiscordBackfill(authorized,ranking,revision,List.of(known.round()),Mode.REFRESH_EXISTING)),
@@ -159,6 +230,7 @@ public final class CollectionDiscordBackfillScenario {
     jdbc.update("update ranking set archived_at=now() where id=?",ranking);
     equal(preview(authorized,ranking,50,null,null).dispatchEnabled(),false,"archive disabled");
     expect(RankingArchivedReadOnlyException.class,() -> queue(authorized,ranking,rotated,Mode.SEND_MISSING,missing.round()));
+    expect(RankingArchivedReadOnlyException.class,()->tx.execute(s->useCase.configurePresentation(authorized,ranking,options)));
   }
 
   private Page preview(RankingActor owner,UUID ranking,int limit,UUID after,UUID entry) {

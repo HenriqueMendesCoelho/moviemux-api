@@ -119,6 +119,7 @@ public class CollectionDiscordBackfillController {
       case STALE_REVISION -> error(HttpStatus.CONFLICT, "integration.stale_revision");
       case DISPATCH_DISABLED -> error(HttpStatus.CONFLICT, "integration.dispatch_disabled");
       case KEY_UNAVAILABLE -> error(HttpStatus.SERVICE_UNAVAILABLE, "integration.key_unavailable");
+      case INVALID_PRESENTATION -> error(HttpStatus.BAD_REQUEST, "integration.invalid_discord_presentation");
       case INVALID_WEBHOOK -> error(HttpStatus.BAD_REQUEST, "integration.invalid_discord_webhook");
     };
   }

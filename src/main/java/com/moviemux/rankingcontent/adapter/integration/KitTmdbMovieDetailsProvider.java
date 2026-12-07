@@ -22,9 +22,11 @@ public class KitTmdbMovieDetailsProvider implements TmdbMovieDetailsProvider {
       if (value == null || value.getTmdbId() == null) throw TmdbProviderFailureException.invalidResponse();
       // The historical KIT adapter puts its PT image in the English field. Reuse
       // that verified image as unlocalized; do not introduce a new legacy mapping.
-      return new TmdbMovieCandidate(value.getTmdbId(), value.getImdbId(), value.getPortugueseTitle(),
-          value.getEnglishTitle(), value.getOriginalTitle(), value.getDirector(), poster(value.getUrlImageEnglish()),
-          trailer(value.getPortugueseUrlTrailer()), trailer(value.getEnglishUrlTrailer()), value.getDescription(),
+      return new TmdbMovieCandidate(value.getTmdbId(), absentIfBlank(value.getImdbId()), absentIfBlank(value.getPortugueseTitle()),
+          absentIfBlank(value.getEnglishTitle()), absentIfBlank(value.getOriginalTitle()),
+          absentIfBlank(value.getDirector()), poster(absentIfBlank(value.getUrlImageEnglish())),
+          trailer(absentIfBlank(value.getPortugueseUrlTrailer())), trailer(absentIfBlank(value.getEnglishUrlTrailer())),
+          absentIfBlank(value.getDescription()),
           value.getReleaseDate(), value.getRuntime());
     } catch (IntegrationFailure failure) {
       var status = failure.getStatus();
@@ -35,6 +37,10 @@ public class KitTmdbMovieDetailsProvider implements TmdbMovieDetailsProvider {
         case TRANSPORT -> TmdbProviderFailureException.transport();
       };
     }
+  }
+
+  private static String absentIfBlank(String value) {
+    return value == null || value.isBlank() ? null : value;
   }
 
   // Only the exact KIT formats are normalized. Leave all other values unchanged

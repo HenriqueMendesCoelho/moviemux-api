@@ -2,6 +2,9 @@ package com.moviemux.ranking.adapter.repository.postgres;
 
 import com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport;
 import com.moviemux.ranking.domain.port.DispatchCollectionIntegrationRefresh;
+import com.moviemux.ranking.domain.model.CollectionDiscordPresentation;
+import com.moviemux.rankingcontent.domain.model.TmdbPickerMovie;
+import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,8 +23,14 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
   }
   private record Work(UUID ranking,UUID revision,UUID round) {}
   private record Reserved(boolean ready,UUID claim) {}
-  private record Pending(byte[] encrypted,long generation,int attempts,String message) {}
-  record Round(String title,long number,boolean revealed,boolean removed) {}
+  private record Pending(byte[] encrypted,long generation,int attempts,String message,
+      String roleId,String botName,String mentionRoleId) {}
+  record Round(String title,long number,boolean revealed,boolean removed,
+      UUID ranking,UUID entry,String poster,String contributor,OffsetDateTime createdAt) {
+    Round(String title,long number,boolean revealed,boolean removed) {
+      this(title,number,revealed,removed,null,null,null,null,null);
+    }
+  }
   record Score(String name,int score,String comment) { @Override public String toString(){return "Score[redacted]";} }
 
   @Override public void dispatchBatch() {
@@ -78,7 +87,7 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
         (rs,n)->rs.getBoolean(1),w.ranking());
     if (owner.isEmpty()) return;
     var rows=jdbc.query("""
-        select i.encrypted_secret,q.generation,q.attempts,m.remote_message_id
+        select i.encrypted_secret,q.generation,q.attempts,m.remote_message_id,i.role_id,i.bot_name,q.mention_role_id
         from collection_integration_refresh q join collection_integration i
           on i.ranking_id=q.ranking_id and i.provider=q.provider and i.revision=q.revision
         left join collection_integration_message m on m.ranking_id=q.ranking_id and m.provider=q.provider
@@ -86,17 +95,23 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
         where q.ranking_id=? and q.provider='DISCORD' and q.revision=? and q.round_id=?
           and q.attempts<8 and q.due_at<=clock_timestamp()
           and q.creation_claim is not distinct from cast(? as uuid) for update of q,i
-        """,(rs,n)->new Pending(rs.getBytes(1),rs.getLong(2),rs.getInt(3),rs.getString(4)),
+        """,(rs,n)->new Pending(rs.getBytes(1),rs.getLong(2),rs.getInt(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7)),
         w.ranking(),w.revision(),w.round(),claim);
     if (rows.isEmpty()) return;
     Pending pending=rows.getFirst();
     if (owner.getFirst()) { finish(w,pending);return; }
     var rounds=jdbc.query("""
-        select coalesce(m.portuguese_title,m.english_title,'Movie'),r.round_number,
-          coalesce(r.revealed,false),e.removed_at is not null
+        select coalesce(nullif(m.portuguese_title,''),nullif(m.english_title,''),'Movie'),r.round_number,
+          coalesce(r.revealed,false),e.removed_at is not null,e.entry_id,m.url_image,
+          coalesce(u.name,'Usuário excluído #' || a.deleted_public_code::text,'Usuário desconhecido'),
+          e.created_at
         from ranking_movie_round r join ranking_movie_entry e on e.ranking_id=r.ranking_id and e.entry_id=r.entry_id
-        join movie m on m.id=e.movie_id where r.ranking_id=? and r.round_id=?
-        """,(rs,n)->new Round(rs.getString(1),rs.getLong(2),rs.getBoolean(3),rs.getBoolean(4)),
+        join movie m on m.id=e.movie_id
+        left join ranking_author_identity a on a.ranking_id=e.ranking_id and a.author_id=e.added_by_author_id
+        left join "user" u on u.id=a.account_id
+        where r.ranking_id=? and r.round_id=?
+        """,(rs,n)->new Round(rs.getString(1),rs.getLong(2),rs.getBoolean(3),rs.getBoolean(4),
+            w.ranking(),rs.getObject(5,UUID.class),rs.getString(6),rs.getString(7),rs.getObject(8,OffsetDateTime.class)),
         w.ranking(),w.round());
     if (rounds.isEmpty()) { finish(w,pending);return; }
     Round round=rounds.getFirst();
@@ -109,7 +124,12 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
         left join "user" u on u.id=a.account_id
         where n.ranking_id=? and n.round_id=? and n.score is not null order by n.author_id
         """,(rs,n)->new Score(rs.getString(1),rs.getInt(2),rs.getString(3)),w.ranking(),w.round()):List.of();
-    Map<String,Object> payload=payload(round,scores);
+    boolean create=pending.message()==null;
+    // A historical, edited, manually retried or removed item can never ping a role.
+    String mention=create&&!round.removed()&&Objects.equals(pending.roleId(),pending.mentionRoleId())
+        ?pending.mentionRoleId():null;
+    Map<String,Object> payload=payload(round,scores,create?pending.botName():null,mention);
+    if(!create&&!round.removed())payload.remove("content");
     CollectionDiscordTransport.Delivery delivered;
     try { delivered=transport.deliver(secret.decryptDiscord(w.ranking(),w.revision(),pending.encrypted()),pending.message(),payload); }
     catch (RuntimeException failure) { delivered=new CollectionDiscordTransport.Delivery(CollectionDiscordTransport.Outcome.TERMINAL,null); }
@@ -136,17 +156,37 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
         """,w.ranking(),w.revision(),w.round(),pending.generation());
   }
   static Map<String,Object> payload(Round round,List<Score> scores) {
+    return payload(round,scores,null,null);
+  }
+  static Map<String,Object> payload(Round round,List<Score> scores,String botName,String roleId) {
     // Defense in depth: callers cannot accidentally pass concealed text to the renderer.
     if(!round.revealed()||round.removed())scores=List.of();
     String title=round.title()+(round.number()>1?" | Round "+round.number():"");
     if (round.removed()) title+=" | Removido / Removed";
     else if (round.revealed()&&!scores.isEmpty())
-      title+=" | Nota / Rating: "+String.format(Locale.ROOT,"%.1f",scores.stream().mapToInt(Score::score).average().orElse(0));
+      title+=" | Nota: "+String.format(Locale.ROOT,"%.1f",scores.stream().mapToInt(Score::score).average().orElse(0));
     var limited=scores.stream().limit(25).toList();
     var fields=new ArrayList<Map<String,Object>>();
+    Map<String,Object> embed=new LinkedHashMap<>();
+    embed.put("title",truncate(title,240));
+    embed.put("color",3447003);
+    embed.put("fields",fields);
+    String footer="";
+    // Do not retain registration/picture/link metadata in a removal tombstone.
+    if(!round.removed()) {
+      if(round.ranking()!=null && round.entry()!=null)
+        embed.put("url","https://www.moviemux.com/movies/collections/"+round.ranking()+"/films/"+round.entry());
+      String image=posterUrl(round.poster());
+      if(image!=null)embed.put("image",Map.of("url",image));
+      if(round.contributor()!=null) {
+        footer="Cadastrado por: "+truncate(round.contributor(),100);
+        embed.put("footer",Map.of("text",footer));
+      }
+      if(round.createdAt()!=null)embed.put("timestamp",round.createdAt().toInstant().toString());
+    }
     // Discord permits 25 fields and 6000 characters total. Reserve every score/name first,
     // then divide remaining space among comments, avoiding a first-review monopoly.
-    int remaining=6000-truncate(title,240).length();
+    int remaining=6000-truncate(title,240).length()-footer.length();
     int comments=0;
     for(var score:limited){
       remaining-=truncate(score.name(),100).length()+Integer.toString(score.score()).length();
@@ -165,8 +205,27 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
       }
       fields.add(Map.of("name",truncate(score.name(),100),"value",value,"inline",!hasComment));
     }
-    return Map.of("content","","allowed_mentions",Map.of("parse",List.of()),"embeds",
-        List.of(Map.of("title",truncate(title,240),"color",3447003,"fields",fields)));
+    // Role IDs are strictly numeric and ONLY enter the controlled message-content field.
+    // No arbitrary content or mentions from contributor names, movie metadata, or comments.
+    boolean mention=!round.removed()&&CollectionDiscordPresentation.validRoleId(roleId);
+    Map<String,Object> result=new LinkedHashMap<>();
+    result.put("content",mention?"<@&"+roleId+">":"");
+    result.put("allowed_mentions",mention?Map.of("parse",List.of(),"roles",List.of(roleId)):Map.of("parse",List.of()));
+    result.put("embeds",List.of(embed));
+    if(CollectionDiscordPresentation.validBotName(botName))result.put("username",botName);
+    return result;
+  }
+  // Discord fetches the image, so only canonical TMDB CDN paths are eligible. Other
+  // poster hosts or malformed URLs are omitted rather than relaying arbitrary URLs.
+  private static String posterUrl(String image) {
+    if(TmdbPickerMovie.isSafePosterPath(image))return "https://image.tmdb.org/t/p/original"+image;
+    if(image==null||image.length()>300)return null;
+    String prefix="https://image.tmdb.org/t/p/";
+    if(!image.startsWith(prefix))return null;
+    String path=image.substring(prefix.length());
+    int slash=path.indexOf('/');
+    if(slash<0||!path.substring(0,slash).matches("original|w[0-9]{2,4}"))return null;
+    return TmdbPickerMovie.isSafePosterPath(path.substring(slash))?image:null;
   }
   private static String plainText(String text) {
     // Escape Discord markdown delimiters; explicit allowed_mentions below suppresses mentions.
