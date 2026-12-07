@@ -104,7 +104,8 @@ class CollectionLibraryPersistenceIT {
       jdbc.update("insert into collection_integration_refresh(ranking_id,provider,revision,round_id) values (?,'DISCORD',?,?),(?,'DISCORD',?,?)",ranking,revision,revealed,ranking,revision,hidden);
       var configured=tx.execute(st->integration.diagnostics(ranking,owner));
       assertThat(configured.configured()).isTrue();
-      assertThat(configured.dispatchEnabled()).isTrue();
+      // A configured integration without a valid key (and before ACTIVE cutover) cannot dispatch.
+      assertThat(configured.dispatchEnabled()).isFalse();
       assertThat(configured.pendingCount()).isEqualTo(1);
       assertThatThrownBy(()->tx.execute(st->integration.diagnostics(ranking,outsider))).isInstanceOf(com.moviemux.ranking.domain.exception.RankingAccessDeniedException.class);
       jdbc.update("delete from collection_integration where ranking_id=?",ranking);
