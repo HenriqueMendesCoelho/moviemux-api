@@ -58,7 +58,7 @@ public class CanonicalMovieMetadataPostgresAdapter implements CanonicalMovieMeta
     jdbc.update("""
         update movie set portuguese_title=:pt,english_title=:en,original_title=:original,director=:director,
           url_image=:image,portuguese_url_trailer=:ptTrailer,english_url_trailer=:enTrailer,
-          description=:description,release_date=:released,runtime=:runtime,imdb_id=:imdb,updated_at=clock_timestamp()
+          description=:description,release_date=:released,runtime=:runtime,imdb_id=:imdb,updated_at=clock_timestamp(),metadata_manual_override=true
         where id=:movie
         """,params);
     jdbc.update("delete from movies_genres where movie_id=:movie",params);
@@ -75,11 +75,11 @@ public class CanonicalMovieMetadataPostgresAdapter implements CanonicalMovieMeta
         """,params,(rs,n)->new Genre(rs.getLong("id"),rs.getString("name"),rs.getObject("tmdb_id",Long.class)));
     var result=jdbc.query("""
         select id,portuguese_title,english_title,original_title,director,url_image,portuguese_url_trailer,
-          english_url_trailer,description,release_date,tmdb_id,imdb_id,runtime from movie where id=:movie
+          english_url_trailer,description,description_en,release_date,tmdb_id,imdb_id,runtime from movie where id=:movie
         """,params,(rs,n)->new View(rs.getObject("id",UUID.class),rs.getString("portuguese_title"),rs.getString("english_title"),
         rs.getString("original_title"),rs.getString("director"),rs.getString("url_image"),rs.getString("portuguese_url_trailer"),
         rs.getString("english_url_trailer"),rs.getString("description"),rs.getObject("release_date",LocalDate.class),
-        rs.getObject("tmdb_id",Long.class),rs.getString("imdb_id"),rs.getObject("runtime",Integer.class),genres));
+        rs.getObject("tmdb_id",Long.class),rs.getString("imdb_id"),rs.getObject("runtime",Integer.class),genres,rs.getString("description_en")));
     if(result.isEmpty())throw new CanonicalMovieNotFoundException();
     return result.getFirst();
   }

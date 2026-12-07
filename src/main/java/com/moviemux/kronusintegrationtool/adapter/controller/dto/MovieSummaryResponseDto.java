@@ -29,6 +29,8 @@ public class MovieSummaryResponseDto {
 	private String portugueseUrlTrailer;
 	private String englishUrlTrailer;
 	private String description;
+  private String descriptionPtBr;
+  private String descriptionEn;
 	private List<String> genres;
 	private LocalDate releaseDate;
 	private Integer runtime;
@@ -46,6 +48,9 @@ public class MovieSummaryResponseDto {
 		portugueseUrlTrailer = summary.getPortugueseUrlTrailer();
 		englishUrlTrailer = summary.getEnglishUrlTrailer();
 		description = summary.getDescription();
+    descriptionPtBr = summary.getDescriptionPtBr() != null && !summary.getDescriptionPtBr().isBlank()
+        ? summary.getDescriptionPtBr() : description != null && !description.isBlank() ? description : null;
+    descriptionEn = summary.getDescriptionEn();
 		genres = summary.getGenres();
 		releaseDate = summary.getReleaseDate();
 		runtime = summary.getRuntime();

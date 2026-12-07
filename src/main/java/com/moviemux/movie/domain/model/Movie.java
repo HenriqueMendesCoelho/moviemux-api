@@ -33,6 +33,8 @@ public class Movie {
 
   private String description;
 
+  private String descriptionEn;
+
   private LocalDate releaseDate;
 
   private Long tmdbId;

@@ -45,11 +45,11 @@ public class CanonicalMovieMetadataController {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record MetadataResponse(UUID id,String portugueseTitle,String englishTitle,String originalTitle,String director,
       String urlImage,String portugueseUrlTrailer,String englishUrlTrailer,String description,LocalDate releaseDate,
-      Long tmdbId,String imdbId,Integer runtime,List<GenreResponse> genres){
+      Long tmdbId,String imdbId,Integer runtime,List<GenreResponse> genres,String descriptionPtBr,String descriptionEn){
     static MetadataResponse from(View x){
       return new MetadataResponse(x.id(),x.portugueseTitle(),x.englishTitle(),x.originalTitle(),x.director(),
           x.urlImage(),x.portugueseUrlTrailer(),x.englishUrlTrailer(),x.description(),x.releaseDate(),
-          x.tmdbId(),x.imdbId(),x.runtime(),x.genres().stream().map(g->new GenreResponse(g.id(),g.name(),g.tmdbId())).toList());
+          x.tmdbId(),x.imdbId(),x.runtime(),x.genres().stream().map(g->new GenreResponse(g.id(),g.name(),g.tmdbId())).toList(),x.description(),x.descriptionEn());
     }
   }
   @JsonInclude(JsonInclude.Include.ALWAYS)

@@ -10,12 +10,20 @@ public final class IntegrationFailure extends RuntimeException {
 
   private final Kind kind;
   private final Integer status;
+  private final java.time.Duration retryAfter;
 
   public IntegrationFailure(Kind kind, Integer status, Throwable cause) {
+    this(kind,status,cause,null);
+  }
+
+  public IntegrationFailure(Kind kind, Integer status, Throwable cause, java.time.Duration retryAfter) {
     super("External integration failed", cause);
     this.kind = kind;
     this.status = status;
+    this.retryAfter = retryAfter;
   }
+
+  public java.time.Duration getRetryAfter() { return retryAfter; }
 
   public Kind getKind() {
     return kind;

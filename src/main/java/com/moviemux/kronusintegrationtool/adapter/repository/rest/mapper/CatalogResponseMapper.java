@@ -17,8 +17,13 @@ public final class CatalogResponseMapper {
                 // Preserve the existing transport mapping; changing this requires a separate behavior decision.
                 .urlImageEnglish(value.getUrlImagePortuguese()).portugueseUrlTrailer(value.getPortugueseUrlTrailer())
                 .englishUrlTrailer(value.getEnglishUrlTrailer()).genres(value.getGenres())
-                .description(value.getDescription()).releaseDate(value.getReleaseDate()).runtime(value.getRuntime())
+                .description(value.getDescription()).descriptionPtBr(nonBlank(value.getDescriptionPtBr(), value.getDescription()))
+                .descriptionEn(nonBlank(value.getDescriptionEn(), null)).releaseDate(value.getReleaseDate()).runtime(value.getRuntime())
                 .backdropPath(safeBackdrop(value.getBackdropPath())).build();
+    }
+    private static String nonBlank(String value, String fallback) {
+        return value != null && !value.isBlank() ? value :
+                fallback != null && !fallback.isBlank() ? fallback : null;
     }
     private static String safeBackdrop(String path) {
         if (path==null || !path.matches("/[A-Za-z0-9_-]{1,200}\\.(?:jpg|jpeg|png|webp)")) return null;

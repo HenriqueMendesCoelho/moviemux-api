@@ -92,6 +92,8 @@ class ImportTmdbCatalogEntryUseCaseTest {
         movie(ID,null,null,null,tooLong,null,null,null,null,null,null,null),
         movie(ID,null,null,null,null,tooLong,null,null,null,null,null,null),
         movie(ID,null,null,null,null,null,null,null,null,"a"+(char)0+"b",null,null),
+        new TmdbMovieCandidate(ID,null,null,null,null,null,null,null,null,null,null,null,"a"+(char)0+"b",null),
+        new TmdbMovieCandidate(ID,null,null,null,null,null,null,null,null,null,null,null,"PT","a"+(char)0+"b"),
         movie(ID,null,null,null,null,null,"javascript:alert(1)",null,null,null,null,null),
         movie(ID,null,null,null,null,null,null,"https://example.org/{x}",null,null,null,null),
         movie(ID,null,null,null,null,null,null,null,"https://name:password@example.org/",null,null,null),

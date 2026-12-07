@@ -190,8 +190,8 @@ class RankingAccessPersistenceIT {
     assertThat(catalog(oldTables)).containsExactlyElementsOf(beforeCatalog);
     assertThat(tableRows(oldTables)).isEqualTo(beforeRows);
     adopted.baseline(); // Explicit baseline only in this isolated disposable synthetic schema.
-    assertThat(adopted.migrate().migrationsExecuted).isEqualTo(48);
-    assertThat(adopted.info().current().getVersion().getVersion()).isEqualTo("49");
+    assertThat(adopted.migrate().migrationsExecuted).isEqualTo(49);
+    assertThat(adopted.info().current().getVersion().getVersion()).isEqualTo("50");
     var expectedLegacyMovieCatalog = new ArrayList<>(beforeCatalog);
     expectedLegacyMovieCatalog.addAll(List.of("movie:legacy_eligible:boolean:bool::NO:true:NO:",
         "movie:manual_command_id:uuid:uuid::YES::NO:",

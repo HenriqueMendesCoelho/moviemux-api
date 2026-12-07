@@ -26,6 +26,8 @@ public class MovieResponseDto {
   private String portugueseUrlTrailer;
   private String englishUrlTrailer;
   private String description;
+  private String descriptionPtBr;
+  private String descriptionEn;
   private LocalDate releaseDate;
   private Long tmdbId;
   private String imdbId;

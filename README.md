@@ -1231,3 +1231,19 @@ synchronization; they are never reposted by a settings change. Poster images use
 TMDB CDN; unknown or external image URLs are omitted. Delivery diagnostics require both
 `MOVIEMUX_COLLECTION_DISCORD_ENABLED=true` and `SCHEDULING_ENABLED=true`, a valid integration
 key and the active contextual cutover phase.
+
+### Localized movie metadata maintenance
+
+V50 adds nullable English synopses, retaining existing Portuguese `description` and exposing `description_pt_br` and `description_en` on movie reads. No external requests are made by migration. Deploy the bilingual KIT first; older KIT responses are still accepted and never erase existing translations.
+
+Set `MOVIEMUX_TMDB_REFRESH_ENABLED=true` only after reviewing the deployment, with `SCHEDULING_ENABLED=true`. The worker processes a single canonical TMDB-linked movie at a time, at most one claim every 120 seconds and at most `MOVIEMUX_TMDB_REFRESH_DAILY_LIMIT` (default/hard cap 24, accepted range 1–24) per UTC day, persisted across replicas and restarts. Initial backlog precedes regular renewal; `MOVIEMUX_TMDB_REFRESH_INTERVAL_DAYS` defaults to 60 (clamped to 30–90). A catalog of 338 movies takes at least 15 days at the default budget, excluding delays. This maintenance never changes identities, genres, notes, ratings or collection relationships. Explicit/historical manual edits are protected and only missing English descriptions may be filled; custom poster URLs are retained. No null/blank provider field overwrites existing metadata. TMDB 429 pauses maintenance globally for the longer of Retry-After and a conservative backoff. Other failures produce backoff; disable the flag to halt future claims without losing progress.
+
+The optional maintenance state can be inspected without API calls:
+
+```sql
+select count(*) filter (where metadata_last_success_at is null) as never_processed,
+       count(*) filter (where description_en is null) as missing_english,
+       count(*) filter (where metadata_manual_override) as manually_protected
+from movie where tmdb_id > 0;
+select budget_day,attempts,next_attempt_at,lease_until from movie_metadata_refresh_budget where id=1;
+```
