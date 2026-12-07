@@ -30,6 +30,7 @@
 [GET] /user/wishlist/{id} consumes=[] guard=
 [GET] /user/wishlist/{id}/movies-rated consumes=[] guard=
 [GET] /user/wishlist/{listId}/follow consumes=[] guard=
+[GET] /user/wishlist/{listId}/followers consumes=[] guard=
 [GET] public/movie/tmdb/{movieId}/info consumes=[] guard=
 [PATCH] /movie/note/{movieId}/update consumes=[] guard=
 [PATCH] /restricted/discord/{movieId} consumes=[] guard=hasRole('ADM')

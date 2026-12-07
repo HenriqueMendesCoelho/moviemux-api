@@ -71,7 +71,7 @@ class TvCollectionControllerTest {
     when(content.rate(COLLECTION,ENTRY,EPISODE,USER,0)).thenReturn(new Rating(EPISODE,0));
     when(content.reveal(COLLECTION,ENTRY,EPISODE,USER)).thenReturn(new Disclosure(EPISODE,true));
     mvc.perform(get(path)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
-      .andExpect(content().json("{\"episode_id\":\""+EPISODE+"\",\"episode_number\":1,\"air_date\":null,\"runtime\":null,\"revealed\":false,\"own_score\":0,\"can_reveal\":true,\"review_count\":null,\"total_score\":null,\"average_rating\":null}",true));
+      .andExpect(content().json("{\"episode_id\":\""+EPISODE+"\",\"episode_number\":1,\"air_date\":null,\"runtime\":null,\"revealed\":false,\"own_score\":0,\"can_reveal\":true,\"review_count\":null,\"total_score\":null,\"average_rating\":null,\"own_comment\":null}",true));
     mvc.perform(get(path+"/reviews")).andExpect(status().isOk()).andExpect(content().json("{\"revealed\":false,\"reviews\":[]}",true));
     mvc.perform(put(path+"/rating/me").contentType(MediaType.APPLICATION_JSON).content("{\"score\":0}")).andExpect(status().isOk())
       .andExpect(jsonPath("$.score").value(0));
