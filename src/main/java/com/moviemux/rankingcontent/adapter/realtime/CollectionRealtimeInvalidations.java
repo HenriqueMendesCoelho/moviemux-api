@@ -88,6 +88,18 @@ public class CollectionRealtimeInvalidations {
     if(revealed)visible(rankingId);
   }
 
+  /** No score/comment metadata is sent; only actual participation changes in known rounds. */
+  public void participation(UUID rankingId,UUID roundId){
+    if(!enabled||!TransactionSynchronizationManager.isActualTransactionActive()
+        ||!TransactionSynchronizationManager.isSynchronizationActive())return;
+    boolean known=Boolean.TRUE.equals(jdbc.queryForObject("""
+      select exists(select 1 from ranking_movie_round t
+        join ranking_movie_entry e on e.ranking_id=t.ranking_id and e.entry_id=t.entry_id
+        where t.ranking_id=:rank and t.round_id=:round and t.revealed is not null and e.removed_at is null)
+      """,Map.of("rank",rankingId,"round",roundId),Boolean.class));
+    if(known)visible(rankingId);
+  }
+
   private void send(UUID rankingId){
     try {
       URI target=base.resolve("api/v1/collections/"+rankingId+"/invalidate");

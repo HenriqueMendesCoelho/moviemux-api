@@ -58,6 +58,16 @@ public class NotificationPostgres {
             join movie_wishlist_user_wishlist member on member.wishlist_id=w.id and member.movie_id=n.media_id
             join movie_wishlist m on m.tmdb_id=member.movie_id
             where n.kind='WATCHLIST_MOVIE_ADDED' and n.target_id=w.id
+            union all
+            select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,
+                   left(coalesce(nullif(btrim(regexp_replace(u.name,'[[:cntrl:]]',' ','g')),''),'MovieMux'),150) title,
+                   nullif(btrim(regexp_replace(w.name,'[[:cntrl:]]',' ','g')),'') collection_name
+            from recent n join user_wishlist w on w.id=n.scope_id and w.shareable and w.user_id=:actor
+            join user_wishlist_follow f on f.wishlist_id=w.id and f.follower_id=n.event_id
+            join "user" u on u.id=f.follower_id
+            join user_statistics s on s.user_id=u.id and s.consecutive_failed_login_attempts<10
+            where n.kind='WATCHLIST_FOLLOWED' and n.target_id=w.id
+              and f.follower_id<>:actor
         )
         """;
 

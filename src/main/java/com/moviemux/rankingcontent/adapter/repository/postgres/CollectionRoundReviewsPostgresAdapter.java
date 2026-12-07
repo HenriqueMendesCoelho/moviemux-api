@@ -68,6 +68,45 @@ public class CollectionRoundReviewsPostgresAdapter implements ReadCollectionRoun
       return Optional.of(new CollectionRoundReviews(id,revealed,items,total));
     });
  }
+ @Override public Optional<CollectionRoundReviews.Participation> participation(UUID collection,UUID actor,UUID entry,UUID round,int page,int size){
+  return jdbc.query("""
+    with eligible as (
+      select t.round_id,t.ranking_id,t.revealed from ranking_movie_round t
+      join ranking_movie_entry e on e.ranking_id=t.ranking_id and e.entry_id=t.entry_id and e.removed_at is null
+      join ranking r on r.id=t.ranking_id
+      join ranking_membership m on m.ranking_id=r.id and m.user_id=:actor and m.active
+      join user_statistics s on s.user_id=m.user_id and s.consecutive_failed_login_attempts<10
+      where t.ranking_id=:collection and t.entry_id=:entry and t.round_id=:round
+        and (r.owner_user_id=:actor or exists(select 1 from ranking_membership_grant g
+        where g.ranking_id=r.id and g.user_id=:actor and g.capability='READ'))
+    ), participants as (
+      select coalesce(m.membership_id,a.deleted_public_code) public_code,
+        case when position('@' in u.name)=0 then u.name end display_name,
+        a.account_id is null deleted,coalesce(a.account_id=:actor,false) own
+      from eligible t join ranking_movie_rating n on n.ranking_id=t.ranking_id and n.round_id=t.round_id
+        and t.revealed is false
+      join ranking_author_identity a on a.ranking_id=n.ranking_id and a.author_id=n.author_id
+      left join "user" u on u.id=a.account_id
+      left join ranking_membership m on m.ranking_id=a.ranking_id and m.user_id=a.account_id
+    ), page as (
+      select *,row_number() over(order by lower(display_name) asc nulls last,public_code) ordinal
+      from participants order by lower(display_name) asc nulls last,public_code limit :size offset :offset
+    )
+    select e.round_id,e.revealed,(select count(*) from participants) total,p.*
+    from eligible e left join page p on true order by p.ordinal
+    """,new MapSqlParameterSource().addValue("collection",collection).addValue("actor",actor).addValue("entry",entry)
+      .addValue("round",round).addValue("size",size).addValue("offset",(page-1L)*size),rs->{
+      if(!rs.next())return Optional.empty();
+      UUID id=rs.getObject("round_id",UUID.class);Boolean revealed=rs.getObject("revealed",Boolean.class);
+      long total=rs.getLong("total");
+      var items=new ArrayList<CollectionRoundReviews.Participant>();
+      do {
+        UUID code=rs.getObject("public_code",UUID.class);
+        if(code!=null)items.add(new CollectionRoundReviews.Participant(code,rs.getString("display_name"),rs.getBoolean("deleted"),rs.getBoolean("own")));
+      }while(rs.next());
+      return Optional.of(new CollectionRoundReviews.Participation(id,revealed,items,total));
+    });
+ }
  @Override public Optional<CollectionRoundReviews.OwnStatus> own(UUID collection,UUID actor,UUID entry,UUID round){
   return jdbc.query("""
     select t.round_id,n.author_id is not null present,n.score,n.comment,

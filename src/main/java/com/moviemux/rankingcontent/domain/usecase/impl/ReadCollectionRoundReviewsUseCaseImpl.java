@@ -17,6 +17,11 @@ public class ReadCollectionRoundReviewsUseCaseImpl implements ReadCollectionRoun
   if(page<1||page>10000||size<1||size>100||order==null)throw new InvalidRankingEntriesPageException();
   return reviews.find(collection,actor.userId(),entry,round,page,size,order).orElseThrow(RankingEntriesDeniedException::new);
  }
+ @Override public CollectionRoundReviews.Participation participation(RankingActor actor,UUID collection,UUID entry,UUID round,int page,int size){
+  if(actor==null||!actor.accountEnabled()||collection==null||entry==null||round==null)throw new RankingEntriesDeniedException();
+  if(page<1||page>10000||size<1||size>50)throw new InvalidRankingEntriesPageException();
+  return reviews.participation(collection,actor.userId(),entry,round,page,size).orElseThrow(RankingEntriesDeniedException::new);
+ }
  @Override public CollectionRoundReviews.OwnStatus own(RankingActor actor,UUID collection,UUID entry,UUID round){
   if(actor==null||!actor.accountEnabled()||collection==null||entry==null||round==null)throw new RankingEntriesDeniedException();
   return reviews.own(collection,actor.userId(),entry,round).orElseThrow(RankingEntriesDeniedException::new);

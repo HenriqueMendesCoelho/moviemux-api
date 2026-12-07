@@ -77,8 +77,9 @@ public class TvCollectionContentController {
   @PutMapping("/{entry}/episodes/{episode}/rating/me")
   public ResponseEntity<Rating> rate(@PathVariable String collection,@PathVariable String entry,@PathVariable String episode,
       HttpServletRequest request,@AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
-    int score=score(body(request,Set.of("score")).get("score"));
-    return ok(content.rate(id(collection),id(entry),id(episode),actor(user,principal),score));
+    var rating=ratingBody(request);
+    UUID c=id(collection),e=id(entry),p=id(episode),a=actor(user,principal);
+    return ok(rating.comment().supplied()?content.rate(c,e,p,a,rating.score(),rating.comment()):content.rate(c,e,p,a,rating.score()));
   }
   @PostMapping("/{entry}/episodes/{episode}/reveal")
   public ResponseEntity<Disclosure> reveal(@PathVariable String collection,@PathVariable String entry,@PathVariable String episode,
@@ -99,8 +100,9 @@ public class TvCollectionContentController {
   }
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record EpisodeDetailResponse(UUID episodeId,int episodeNumber,LocalDate airDate,Integer runtime,boolean revealed,Integer ownScore,
-      boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating){
+      boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating,String ownComment){
+    @Override public String toString(){return "EpisodeDetailResponse[redacted]";}
     static EpisodeDetailResponse from(EpisodeDetail e){return new EpisodeDetailResponse(e.episodeId(),e.episodeNumber(),e.airDate(),e.runtime(),e.revealed(),
-      e.ownScore(),e.canReveal(),e.reviewCount(),e.totalScore(),e.averageRating());}
+      e.ownScore(),e.canReveal(),e.reviewCount(),e.totalScore(),e.averageRating(),e.ownComment());}
   }
 }

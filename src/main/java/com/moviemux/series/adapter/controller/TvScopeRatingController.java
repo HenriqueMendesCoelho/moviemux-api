@@ -24,9 +24,9 @@ public class TvScopeRatingController {
     return new Target(id(collection),id(entry),season==null?null:id(season),actor(user,principal));
   }
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  record SeriesDetail(UUID entryId,Integer ownScore,boolean revealed,boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating){}
+  record SeriesDetail(UUID entryId,Integer ownScore,boolean revealed,boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating,String ownComment){ @Override public String toString(){return "RatingDetail[redacted]";} }
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  record SeasonDetail(UUID seasonId,int seasonNumber,Integer ownScore,boolean revealed,boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating){}
+  record SeasonDetail(UUID seasonId,int seasonNumber,Integer ownScore,boolean revealed,boolean canReveal,Long reviewCount,Long totalScore,BigDecimal averageRating,String ownComment){ @Override public String toString(){return "RatingDetail[redacted]";} }
   record SeriesRating(UUID entryId,int score){}
   record SeasonRating(UUID seasonId,int score){}
   record SeriesDisclosure(UUID entryId,boolean revealed){}
@@ -36,13 +36,13 @@ public class TvScopeRatingController {
   ResponseEntity<SeriesDetail> series(@PathVariable String collection,@PathVariable String entry,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
     empty(request);var t=target(collection,entry,null,user,principal);var d=ratings.detail(t);
-    return ok(new SeriesDetail(t.entry(),d.ownScore(),d.revealed(),d.canReveal(),d.reviewCount(),d.totalScore(),d.averageRating()));
+    return ok(new SeriesDetail(t.entry(),d.ownScore(),d.revealed(),d.canReveal(),d.reviewCount(),d.totalScore(),d.averageRating(),d.ownComment()));
   }
   @GetMapping("/seasons/{season}")
   ResponseEntity<SeasonDetail> season(@PathVariable String collection,@PathVariable String entry,@PathVariable String season,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
     empty(request);var t=target(collection,entry,season,user,principal);var d=ratings.detail(t);
-    return ok(new SeasonDetail(t.season(),d.seasonNumber(),d.ownScore(),d.revealed(),d.canReveal(),d.reviewCount(),d.totalScore(),d.averageRating()));
+    return ok(new SeasonDetail(t.season(),d.seasonNumber(),d.ownScore(),d.revealed(),d.canReveal(),d.reviewCount(),d.totalScore(),d.averageRating(),d.ownComment()));
   }
   @GetMapping({"/reviews","/seasons/{season}/reviews"})
   ResponseEntity<ReviewPhotos> reviews(@PathVariable String collection,@PathVariable String entry,@PathVariable(required=false) String season,HttpServletRequest request,
@@ -52,14 +52,14 @@ public class TvScopeRatingController {
   @PutMapping("/rating/me")
   ResponseEntity<SeriesRating> rateSeries(@PathVariable String collection,@PathVariable String entry,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
-    int score=score(body(request,Set.of("score")).get("score"));var t=target(collection,entry,null,user,principal);
-    ratings.rate(t,score);return ok(new SeriesRating(t.entry(),score));
+    var r=ratingBody(request);var t=target(collection,entry,null,user,principal);
+    if(r.comment().supplied())ratings.rate(t,r.score(),r.comment());else ratings.rate(t,r.score());return ok(new SeriesRating(t.entry(),r.score()));
   }
   @PutMapping("/seasons/{season}/rating/me")
   ResponseEntity<SeasonRating> rateSeason(@PathVariable String collection,@PathVariable String entry,@PathVariable String season,HttpServletRequest request,
       @AuthenticationPrincipal(expression="userid") UUID user,@AuthenticationPrincipal UserDetails principal){
-    int score=score(body(request,Set.of("score")).get("score"));var t=target(collection,entry,season,user,principal);
-    ratings.rate(t,score);return ok(new SeasonRating(t.season(),score));
+    var r=ratingBody(request);var t=target(collection,entry,season,user,principal);
+    if(r.comment().supplied())ratings.rate(t,r.score(),r.comment());else ratings.rate(t,r.score());return ok(new SeasonRating(t.season(),r.score()));
   }
   @PostMapping("/reveal")
   ResponseEntity<SeriesDisclosure> revealSeries(@PathVariable String collection,@PathVariable String entry,HttpServletRequest request,

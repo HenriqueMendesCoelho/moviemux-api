@@ -19,5 +19,9 @@ public final class FollowedWishlist {
       OffsetDateTime followedAt,
       OffsetDateTime updatedAt) {}
 
+  public record Follower(UUID id, String name, String avatarUrl) {}
+
+  public record FollowerPage(List<Follower> items, UUID nextCursor) {}
+
   public record Page(List<Summary> items, UUID nextCursor) {}
 }

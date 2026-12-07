@@ -110,15 +110,35 @@ class CollectionRealtimeHttpIT {
     }
   }
 
-  @Test void concealedAndUnknownRatingsNeverPublishButCommittedVisibleChangesDo() throws Exception {
+  @Test void concealedParticipationPublishesWithoutExposingScoreAndUnknownDoesNot() throws Exception {
     var owner=user(false);UUID rank=ranking(owner,"PRIVATE");
     var hidden=round(rank,owner,false);var unknown=round(rank,owner,null);
-    assertThat(rating("POST",rank,hidden.round,owner,"{\"score\":0}")).isEqualTo(201);
+    assertThat(rating("POST",rank,hidden.round,owner,"{\"score\":0}")).isEqualTo(201);expectHint(rank);
+    var reader=user(false); membership(rank,reader,"READ");
+    var outsider=user(false);
+    String participants="/movies/collections/"+rank+"/entries/"+hidden.entry+"/rounds/"+hidden.round+"/reviews/participants";
+    var response=read(participants,reader);
+    assertThat(response.statusCode()).isEqualTo(200);
+    var participation=JSON.readTree(response.body());
+    assertThat(participation.path("revealed").booleanValue()).isFalse();
+    assertThat(participation.path("total").intValue()).isEqualTo(1);
+    var row=participation.path("items").get(0);
+    assertThat(row.size()).isEqualTo(4);
+    assertThat(row.path("display_name").textValue()).isEqualTo("Synthetic ranking account");
+    assertThat(row.path("own").booleanValue()).isFalse();
+    assertThat(row.path("public_code").textValue()).isNotEqualTo(owner.id().toString());
+    assertThat(read(participants,outsider).statusCode()).isEqualTo(404);
     assertThat(rating("PATCH",rank,hidden.round,owner,"{\"score\":7}")).isEqualTo(200);
     assertThat(rating("POST",rank,unknown.round,owner,"{\"score\":4}")).isEqualTo(201);
     expectNoHint();
+    String hiddenRating="/movies/collections/"+rank+"/rounds/"+hidden.round+"/rating/me";
+    assertThat(write("DELETE",hiddenRating,owner,null)).isEqualTo(200);expectHint(rank);
+    assertThat(JSON.readTree(read(participants,reader).body()).path("total").intValue()).isZero();
+    assertThat(write("POST",hiddenRating+"/restore",owner,null)).isEqualTo(200);expectHint(rank);
+    assertThat(JSON.readTree(read(participants,reader).body()).path("total").intValue()).isEqualTo(1);
     assertThat(write("POST","/movies/collections/"+rank+"/entries/"+hidden.entry+"/rounds/"+hidden.round+"/reveal",owner,null)).isEqualTo(200);
     expectHint(rank);
+    assertThat(JSON.readTree(read(participants,reader).body()).path("total").intValue()).isZero();
     assertThat(write("POST","/movies/collections/"+rank+"/entries/"+hidden.entry+"/rounds/"+hidden.round+"/reveal",owner,null)).isEqualTo(200);
     assertThat(rating("PATCH",rank,hidden.round,owner,"{\"score\":7}")).isEqualTo(200);
     expectNoHint();
@@ -138,6 +158,11 @@ class CollectionRealtimeHttpIT {
   private void expectNoHint()throws Exception{assertThat(RECEIPTS.poll(300,java.util.concurrent.TimeUnit.MILLISECONDS)).isNull();}
   private int rating(String method,UUID rank,UUID round,Account owner,String body)throws Exception{
     return write(method,"/movies/collections/"+rank+"/rounds/"+round+"/rating/me",owner,body);
+  }
+  private HttpResponse<String> read(String path,Account user)throws Exception{
+    var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+path))
+      .timeout(Duration.ofSeconds(15)).header("Authorization","Bearer "+user.token()).GET().build();
+    return http.send(request,HttpResponse.BodyHandlers.ofString());
   }
   private int write(String method,String path,Account owner,String body)throws Exception{
     var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith"+path))

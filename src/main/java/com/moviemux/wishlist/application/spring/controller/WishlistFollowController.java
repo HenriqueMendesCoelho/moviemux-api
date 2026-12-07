@@ -52,6 +52,28 @@ public class WishlistFollowController {
     return ok(new PageResponse(page.items().stream().map(SummaryResponse::from).toList(), page.nextCursor()));
   }
 
+  @GetMapping("/{listId}/followers")
+  public ResponseEntity<FollowerPageResponse> followers(
+      @PathVariable String listId, HttpServletRequest request,
+      @AuthenticationPrincipal(expression = "userid") UUID id,
+      @AuthenticationPrincipal UserDetails principal) {
+    UUID actor = actor(id, principal);
+    query(request, Set.of("after", "limit"));
+    String limit = request.getParameter("limit");
+    if (limit != null && (!limit.matches("[1-9][0-9]?") || Integer.parseInt(limit) > 50)) throw new Invalid();
+    String after = request.getParameter("after");
+    var page = store.followers(actor, uuid(listId), after == null ? null : uuid(after),
+        limit == null ? 20 : Integer.parseInt(limit));
+    if (page == null) throw new Missing();
+    return ok(new FollowerPageResponse(page.items().stream().map(row ->
+        new FollowerResponse(row.id(),row.name(),row.avatarUrl())).toList(),page.nextCursor()));
+  }
+
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record FollowerResponse(UUID id,String name,String avatarUrl) {}
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record FollowerPageResponse(List<FollowerResponse> items, UUID nextCursor) {}
+
   @GetMapping("/{listId}/follow")
   public ResponseEntity<FollowedWishlist.Status> status(
       @PathVariable String listId, HttpServletRequest request,

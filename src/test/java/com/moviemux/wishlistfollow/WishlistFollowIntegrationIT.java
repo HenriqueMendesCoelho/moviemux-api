@@ -37,7 +37,7 @@ class WishlistFollowIntegrationIT {
     var ds=new DriverManagerDataSource(url+"?currentSchema="+schema,user,password);
     jdbc=new JdbcTemplate(ds);
     var named=new NamedParameterJdbcTemplate(ds);
-    store=new WishlistFollowPostgres(named);
+    store=new WishlistFollowPostgres(named, ()->false);
     notifications=new NotificationPostgres(named);
     tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
   }
@@ -106,7 +106,7 @@ class WishlistFollowIntegrationIT {
     add(shared,102);
     assertThat(notifications.unread(reader)).isEqualTo(1);
     assertThat(notifications.unread(muted)).isZero();
-    assertThat(notifications.unread(owner)).isZero();
+    assertThat(notifications.unread(owner)).isEqualTo(2);
     assertThat(notifications.unread(stranger)).isZero();
     var item=notifications.list(reader,null,1).items().getFirst();
     assertThat(item.kind().name()).isEqualTo("WATCHLIST_MOVIE_ADDED");
@@ -129,6 +129,38 @@ class WishlistFollowIntegrationIT {
     jdbc.update("update user_wishlist set shareable=true where id=?",shared);
     assertThat(store.status(reader,shared).following()).isFalse();
     assertThat(notifications.unread(reader)).isZero();
+  }
+
+  @Test void followNoticesAndDirectoryAreOwnerScopedAndIdempotent() {
+    UUID owner=account("Owner"), first=account("First"), second=account("Second"), other=account("Other");
+    UUID shared=list(owner,true,"Shared");
+    assertThat(store.followers(owner,shared,null,20).items()).isEmpty();
+    assertThat(store.followers(other,shared,null,20)).isNull();
+    follow(first,shared,null);
+    follow(first,shared,true);
+    follow(second,shared,null);
+    assertThat(notifications.unread(owner)).isEqualTo(2);
+    assertThat(notifications.unread(other)).isZero();
+    var notices=notifications.list(owner,null,20).items();
+    assertThat(notices).allSatisfy(n->{
+      assertThat(n.kind().name()).isEqualTo("WATCHLIST_FOLLOWED");
+      assertThat(n.targetId()).isEqualTo(shared);
+      assertThat(n.scopeId()).isEqualTo(shared);
+    });
+    assertThat(notices).extracting(n->n.title()).containsExactlyInAnyOrder("First","Second");
+    var page=store.followers(owner,shared,null,1);
+    assertThat(page.items()).hasSize(1);
+    assertThat(page.nextCursor()).isNotNull();
+    assertThat(store.followers(owner,shared,page.nextCursor(),1).items()).hasSize(1);
+    assertThat(store.followers(other,shared,page.nextCursor(),1)).isNull();
+    unfollow(first,shared);
+    assertThat(notifications.unread(owner)).isEqualTo(1);
+    assertThat(store.followers(owner,shared,null,20).items()).hasSize(1);
+    tx.executeWithoutResult(s->{ store.follow(first,shared,null); s.setRollbackOnly(); });
+    assertThat(notifications.unread(owner)).isEqualTo(1);
+    jdbc.update("update user_wishlist set shareable=false where id=?",shared);
+    assertThat(notifications.unread(owner)).isZero();
+    assertThat(store.followers(owner,shared,null,20).items()).isEmpty();
   }
 
   @Test void cursorAndDeletionAreAccountScoped() {

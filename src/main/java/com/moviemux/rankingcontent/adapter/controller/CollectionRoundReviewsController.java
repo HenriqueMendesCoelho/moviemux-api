@@ -25,6 +25,13 @@ public class CollectionRoundReviewsController {
    var actor=new RankingActor(actorId,principal.isEnabled()&&principal.isAccountNonLocked()&&principal.isAccountNonExpired()&&principal.isCredentialsNonExpired());
    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(CollectionRoundReviewsHttpDto.page(reviews.read(actor,rankingId,entryId,roundId,page,size,sort)));
  }
+ @GetMapping("/participants") public ResponseEntity<CollectionRoundReviewsHttpDto.Participation> participation(@PathVariable UUID rankingId,@PathVariable UUID entryId,@PathVariable UUID roundId,
+   @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size,
+   @AuthenticationPrincipal(expression="userid") UUID actorId,@AuthenticationPrincipal UserDetails principal){
+   if(actorId==null||principal==null)throw new RankingEntriesDeniedException();
+   var actor=new RankingActor(actorId,principal.isEnabled()&&principal.isAccountNonLocked()&&principal.isAccountNonExpired()&&principal.isCredentialsNonExpired());
+   return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(CollectionRoundReviewsHttpDto.participation(reviews.participation(actor,rankingId,entryId,roundId,page,size)));
+ }
  @GetMapping("/me") public ResponseEntity<CollectionRoundReviewsHttpDto.Own> own(@PathVariable UUID rankingId,@PathVariable UUID entryId,@PathVariable UUID roundId,
    @AuthenticationPrincipal(expression="userid") UUID actorId,@AuthenticationPrincipal UserDetails principal){
    if(actorId==null||principal==null)throw new RankingEntriesDeniedException();

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.moviemux.progression.domain.model.DisplayProgressionBadge;
 import com.moviemux.series.domain.model.TvCollections;
+import com.moviemux.rankingcontent.domain.model.RatingComment;
+import com.moviemux.rankingcontent.domain.exception.InvalidOwnRoundRatingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
@@ -41,14 +43,32 @@ final class TvCollectionHttp {
     if(allowed.isEmpty()&&request.getQueryString()!=null)throw new Invalid();
   }
   static JsonNode body(HttpServletRequest request,Set<String> fields){
-    if(request.getQueryString()!=null||request.getContentLengthLong()>2048)throw new Invalid();
+    return body(request,fields,Set.of(),2048);
+  }
+  private static JsonNode body(HttpServletRequest request,Set<String> required,Set<String> optional,int limit){
+    if(request.getQueryString()!=null||request.getContentLengthLong()>limit)throw new Invalid();
     try{
-      byte[] bytes=request.getInputStream().readNBytes(2049);
-      if(bytes.length==0||bytes.length>2048)throw new Invalid();
+      byte[] bytes=request.getInputStream().readNBytes(limit+1);
+      if(bytes.length==0||bytes.length>limit)throw new Invalid();
       JsonNode value=JSON.readValue(bytes);
-      if(value==null||!value.isObject()||value.size()!=fields.size()||!fields.stream().allMatch(value::has))throw new Invalid();
+      if(value==null||!value.isObject()||!required.stream().allMatch(value::has))throw new Invalid();
+      var fields=value.fieldNames();
+      while(fields.hasNext()){
+        String field=fields.next();
+        if(!required.contains(field)&&!optional.contains(field))throw new Invalid();
+      }
       return value;
     }catch(IOException e){throw new Invalid();}
+  }
+  record RatingRequest(int score,RatingComment comment){}
+  static RatingRequest ratingBody(HttpServletRequest request){
+    var value=body(request,Set.of("score"),Set.of("comment"),4096);
+    var raw=value.get("comment");
+    if(raw!=null&&!raw.isNull()&&!raw.isTextual())throw new Invalid();
+    try {
+      return new RatingRequest(score(value.get("score")),raw==null?RatingComment.omitted():
+        RatingComment.supplied(raw.isNull()?null:raw.textValue()));
+    } catch(InvalidOwnRoundRatingException e){throw new Invalid();}
   }
   static String text(JsonNode value){if(value==null||!value.isTextual())throw new Invalid();return value.textValue();}
   static long providerId(JsonNode value){if(value==null||!value.isIntegralNumber()||!value.canConvertToLong()||value.longValue()<=0)throw new Invalid();return value.longValue();}
@@ -62,9 +82,11 @@ final class TvCollectionHttp {
     }
   }
   record ReviewPhoto(String displayName,int score,DisplayProgressionBadge progressionBadge,
-      @JsonInclude(JsonInclude.Include.ALWAYS) String avatarUrl) {
+      @JsonInclude(JsonInclude.Include.ALWAYS) String avatarUrl,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String comment) {
+    @Override public String toString(){return "ReviewPhoto[redacted]";}
     static ReviewPhoto from(TvCollections.Review review){
-      return new ReviewPhoto(review.displayName(),review.score(),review.progressionBadge(),review.avatarUrl());
+      return new ReviewPhoto(review.displayName(),review.score(),review.progressionBadge(),review.avatarUrl(),review.comment());
     }
   }
   record ReviewPhotos(boolean revealed,List<ReviewPhoto> reviews) {

@@ -107,7 +107,7 @@ public class ApplyOwnRatingCopyPostgresAdapter implements ApplyOwnRatingCopy {
         select movie_id from ranking_movie_entry where ranking_id=:ranking and entry_id=:entry
         """,Map.of("ranking",to.rankingId(),"entry",to.entryId()),UUID.class);
     xp.copiedMovieRating(actorId,movieId);
-    realtime.revealedRating(to.rankingId(),to.roundId());
+    realtime.participation(to.rankingId(),to.roundId());
     return new OwnRoundRating(to.roundId(),command.source().score());
   }
 

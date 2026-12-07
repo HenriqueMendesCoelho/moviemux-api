@@ -71,17 +71,17 @@ class CollectionRealtimeInvalidationsTest {
   }
 
   @Test void disabledByDefaultNeverQueriesOrPublishes()throws Exception{
-    start(false);begin();producer.visible(UUID.randomUUID());producer.revealedRating(UUID.randomUUID(),UUID.randomUUID());complete(true);
+    start(false);begin();producer.visible(UUID.randomUUID());producer.revealedRating(UUID.randomUUID(),UUID.randomUUID());producer.participation(UUID.randomUUID(),UUID.randomUUID());complete(true);
     verifyNoInteractions(jdbc);
     assertThat(receipts.poll(200,TimeUnit.MILLISECONDS)).isNull();
   }
 
-  @Test void copyAdapterMayPublishOnlyWhenCurrentLockedDestinationIsRevealed()throws Exception{
+  @Test void participationPublishesOnlyWhenCurrentLockedDestinationDisclosureIsKnown()throws Exception{
     start(true);UUID a=UUID.randomUUID(),round=UUID.randomUUID();
     when(jdbc.queryForObject(anyString(),anyMap(),eq(Boolean.class))).thenReturn(false,true);
-    begin();producer.revealedRating(a,round);complete(true);
+    begin();producer.participation(a,round);complete(true);
     assertThat(receipts.poll(200,TimeUnit.MILLISECONDS)).isNull();
-    begin();producer.revealedRating(a,round);complete(true);expect(a);
+    begin();producer.participation(a,round);complete(true);expect(a);
     assertThat(receipts.poll(100,TimeUnit.MILLISECONDS)).isNull();
   }
   private record Receipt(String method,String path,String authorization,String body){}

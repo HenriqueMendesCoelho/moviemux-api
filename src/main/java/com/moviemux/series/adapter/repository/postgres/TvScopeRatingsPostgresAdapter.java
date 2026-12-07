@@ -6,6 +6,7 @@ import com.moviemux.avatar.domain.AvatarAvailability;
 import com.moviemux.series.domain.exception.TvCollectionDeniedException;
 import com.moviemux.series.domain.model.TvCollections.*;
 import com.moviemux.series.domain.repository.TvScopeRatings;
+import com.moviemux.rankingcontent.domain.model.RatingComment;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -61,19 +62,20 @@ public class TvScopeRatingsPostgresAdapter implements TvScopeRatings {
   }
   @Override public Detail detail(Target target) {
     var s=scope(target,false);
-    Integer own=jdbc.queryForList("select score from "+s.kind.rating+s.where()+" and user_id=:actor",s.p,Integer.class)
-        .stream().findFirst().orElse(null);
-    if(!revealed(s))return new Detail(s.seasonNumber,own,false,s.canReveal,null,null,null);
+    record Own(int score,String comment){}
+    var own=jdbc.query("select score,comment from "+s.kind.rating+s.where()+" and user_id=:actor",s.p,
+      (r,i)->new Own(r.getInt("score"),r.getString("comment"))).stream().findFirst().orElse(null);
+    if(!revealed(s))return new Detail(s.seasonNumber,own==null?null:own.score(),false,s.canReveal,null,null,null,own==null?null:own.comment());
     var counts=jdbc.queryForMap("select count(*) as count,coalesce(sum(score),0) as total from "+s.kind.rating+s.where(),s.p);
     long count=((Number)counts.get("count")).longValue(),total=((Number)counts.get("total")).longValue();
     BigDecimal average=count==0?null:BigDecimal.valueOf(total).divide(BigDecimal.valueOf(count),2,RoundingMode.HALF_UP);
-    return new Detail(s.seasonNumber,own,true,false,count,total,average);
+    return new Detail(s.seasonNumber,own==null?null:own.score(),true,false,count,total,average,own==null?null:own.comment());
   }
   @Override public Reviews reviews(Target target) {
     var s=scope(target,false);
     if(!revealed(s))return new Reviews(false,List.of());
     var rows=jdbc.query("""
-      select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score,
+      select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score,n.comment,
        u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
       from %s n join "user" u on u.id=n.user_id
       left join progression_account xp on xp.account_id=u.id
@@ -86,18 +88,19 @@ public class TvScopeRatingsPostgresAdapter implements TvScopeRatings {
       order by n.created_at,n.user_id limit 300
       """.formatted(s.kind.rating,s.kind==Kind.SEASON?"and n.season_id=:season":""),s.p,
       (r,i)->new Review(r.getString("display_name"),r.getInt("score"),DisplayProgressionBadge.project(
-          r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null));
+          r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null,r.getString("comment")));
     return new Reviews(true,rows);
   }
-  @Override public void rate(Target target,int score) {
+  @Override public void rate(Target target,int score,RatingComment comment) {
     if(score<0||score>10)throw new IllegalArgumentException("Invalid TV score");
-    var s=scope(target,true);s.p.addValue("score",score);
+    var s=scope(target,true);s.p.addValue("score",score).addValue("comment",comment.value(),java.sql.Types.VARCHAR).addValue("commentSupplied",comment.supplied());
     jdbc.update("""
-      insert into %s(collection_id,entry_id,series_id%s,user_id,score,created_at,updated_at)
-      values (:collection,:entry,:series%s,:actor,:score,clock_timestamp(),clock_timestamp())
-      on conflict(collection_id,entry_id%s,user_id) do update set score=excluded.score,updated_at=clock_timestamp()
-      where %s.score<>excluded.score
-      """.formatted(s.kind.rating,s.kind.columns,s.kind.values,s.kind.columns,s.kind.rating),s.p);
+      insert into %s(collection_id,entry_id,series_id%s,user_id,score,comment,created_at,updated_at)
+      values (:collection,:entry,:series%s,:actor,:score,:comment,clock_timestamp(),clock_timestamp())
+      on conflict(collection_id,entry_id%s,user_id) do update set score=excluded.score,
+        comment=case when :commentSupplied then excluded.comment else %s.comment end,updated_at=clock_timestamp()
+      where %s.score<>excluded.score OR (:commentSupplied and %s.comment is distinct from excluded.comment)
+      """.formatted(s.kind.rating,s.kind.columns,s.kind.values,s.kind.columns,s.kind.rating,s.kind.rating,s.kind.rating),s.p);
     // No progression earning: neither whole series nor season XP has been approved.
   }
   @Override public void reveal(Target target) {

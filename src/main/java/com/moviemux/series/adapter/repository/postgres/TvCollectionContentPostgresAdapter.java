@@ -8,6 +8,7 @@ import com.moviemux.series.domain.exception.TvCatalogConflictException;
 import com.moviemux.series.domain.exception.TvCollectionDeniedException;
 import com.moviemux.series.domain.model.TvCatalog;
 import com.moviemux.series.domain.model.TvCollections.*;
+import com.moviemux.rankingcontent.domain.model.RatingComment;
 import com.moviemux.series.domain.repository.TvCatalogStore;
 import com.moviemux.series.domain.repository.TvCollectionContent;
 import java.math.BigDecimal;
@@ -155,15 +156,17 @@ public class TvCollectionContentPostgresAdapter implements TvCollectionContent {
       count=((Number)values.get("count")).longValue();total=((Number)values.get("total")).longValue();
       if(count>0)average=BigDecimal.valueOf(total).divide(BigDecimal.valueOf(count),2,RoundingMode.HALF_UP);
     }
+    String ownComment=jdbc.query("select comment from tv_episode_rating where collection_id=:collection and entry_id=:entry and episode_id=:episode and user_id=:actor",
+      ratingScope(collection,entry,episode,actor,e),(r,i)->r.getString("comment")).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
     return new EpisodeDetail(v.episodeId(),v.episodeNumber(),v.airDate(),v.runtime(),v.revealed(),v.ownScore(),
-      !v.revealed()&&canReveal(scope,actor,e),count,total,average);
+      !v.revealed()&&canReveal(scope,actor,e),count,total,average,ownComment);
   }
   @Override public Reviews reviews(UUID collection,UUID entry,UUID episode,UUID actor){
     access.require(collection,actor,Capability.READ);var e=entry(collection,entry);
     var v=currentEpisode(collection,entry,episode,actor,e);
     if(!v.revealed())return new Reviews(false,List.of());
     var rows=jdbc.query("""
-      select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
+      select case when position('@' in u.name)=0 then u.name else 'MovieMux' end display_name,n.score,n.comment,u.name badge_name,xp.xp_units badge_xp,coalesce(lb.granted,false) badge_legacy,av.version avatar_version
       from tv_episode_rating n join "user" u on u.id=n.user_id
       left join progression_account xp on xp.account_id=u.id
       left join progression_legacy_badge lb on lb.account_id=u.id
@@ -173,23 +176,24 @@ public class TvCollectionContentPostgresAdapter implements TvCollectionContent {
         and blocked.high_id=greatest(:actor,u.id) and (blocked.low_blocked or blocked.high_blocked))
       where n.collection_id=:collection and n.entry_id=:entry and n.episode_id=:episode
       order by n.created_at,n.user_id limit 300
-      """,ratingScope(collection,entry,episode,actor,e),(r,i)->new Review(r.getString("display_name"),r.getInt("score"),DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null));
+      """,ratingScope(collection,entry,episode,actor,e),(r,i)->new Review(r.getString("display_name"),r.getInt("score"),DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null,r.getString("comment")));
     return new Reviews(true,rows);
   }
-  @Override public Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score){
+  @Override public Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score,RatingComment comment){
     if(score<0||score>10)throw new IllegalArgumentException("Invalid episode score");
     access.require(collection,actor,Capability.READ,Capability.RATE_OWN);var e=entry(collection,entry);
     var v=currentEpisode(collection,entry,episode,actor,e);
-    var p=new MapSqlParameterSource(ratingScope(collection,entry,episode,actor,e)).addValue("score",score);
+    var p=new MapSqlParameterSource(ratingScope(collection,entry,episode,actor,e)).addValue("score",score).addValue("comment",comment.value(),java.sql.Types.VARCHAR).addValue("commentSupplied",comment.supplied());
     if(v.ownScore()==null){
       jdbc.update("""
-        insert into tv_episode_rating(collection_id,entry_id,series_id,episode_id,user_id,score,created_at,updated_at)
-        values (:collection,:entry,:series,:episode,:actor,:score,clock_timestamp(),clock_timestamp())
+        insert into tv_episode_rating(collection_id,entry_id,series_id,episode_id,user_id,score,comment,created_at,updated_at)
+        values (:collection,:entry,:series,:episode,:actor,:score,:comment,clock_timestamp(),clock_timestamp())
         """,p);
       progression.episodeRated(actor,episode);
-    }else if(v.ownScore()!=score)jdbc.update("""
-      update tv_episode_rating set score=:score,updated_at=clock_timestamp()
+    }else jdbc.update("""
+      update tv_episode_rating set score=:score,comment=case when :commentSupplied then :comment else comment end,updated_at=clock_timestamp()
       where collection_id=:collection and entry_id=:entry and episode_id=:episode and user_id=:actor
+      and (score<>:score or (:commentSupplied and comment is distinct from :comment))
       """,p);
     return new Rating(episode,score);
   }

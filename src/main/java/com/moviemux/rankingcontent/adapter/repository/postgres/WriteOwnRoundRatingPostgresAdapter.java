@@ -61,7 +61,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           created_at=excluded.created_at,updated_at=excluded.updated_at,removed_at=excluded.removed_at
         returning removed_at+interval '24 hours' expiry
         """, params, (row,n)->row.getObject("expiry",OffsetDateTime.class));
-    if (!expiry.isEmpty() && Boolean.TRUE.equals(params.get("revealed")))realtime.visible(rankingId);
+    if (!expiry.isEmpty())realtime.participation(rankingId,roundId);
     if (expiry.isEmpty()) {
       // A retry after a successful response was lost returns the same deadline, never extends it.
       expiry = jdbc.query("""
@@ -85,7 +85,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
         on conflict do nothing returning score,comment
         """,params,(row,n)->new OwnRatingRecovery.Restoration(roundId,row.getObject("score",Integer.class),row.getString("comment")));
     if (restored.isEmpty()) throw new RankingEntriesDeniedException();
-    if(Boolean.TRUE.equals(params.get("revealed")))realtime.visible(rankingId);
+    realtime.participation(rankingId,roundId);
     return restored.getFirst();
   }
 
@@ -168,7 +168,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           where r.ranking_id=:ranking and r.round_id=:round
           """,params,UUID.class);
       xp.movieRated(actorUserId,movieId);
-      if(revealed)realtime.visible(rankingId);
+      realtime.participation(rankingId,roundId);
     } else {
       // Same-value retries do not alter updated_at. Historical null/outliers are only changed
       // when this author explicitly edits this exact rating, never normalized in bulk.

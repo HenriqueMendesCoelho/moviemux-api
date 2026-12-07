@@ -7,6 +7,12 @@ import java.util.UUID;
 
 public record CollectionRoundReviews(UUID roundId, Boolean revealed, List<Review> items, long total) {
   public CollectionRoundReviews { items=List.copyOf(items); }
+  public record Participation(UUID roundId, Boolean revealed, List<Participant> items, long total) {
+    public Participation { items=List.copyOf(items); }
+  }
+  public record Participant(UUID publicCode, String displayName, boolean deleted, boolean own) {
+    @Override public String toString(){return "Participant[redacted]";}
+  }
   public enum Order { NAME_ASC,NAME_DESC,SCORE_DESC,UPDATED_DESC }
   public record OwnStatus(UUID roundId,boolean present,Integer score,OffsetDateTime recoverableUntil,String comment) {
     @Override public String toString(){return "OwnStatus[redacted]";}

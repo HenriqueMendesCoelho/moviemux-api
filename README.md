@@ -1031,7 +1031,7 @@ Never auto-create entries, modify source, overwrite a destination or
 mint XP. Refresh the comparison/own ratings after uncertainty or conflict.
 ### Collection realtime invalidations
 
-Set `COLLECTION_REALTIME_ENABLED=true` only after installing the compatible scoped Socket.IO service. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` supply the trusted publisher. Disabled by default; REST reads/polling remain authoritative. Only actual committed visible changes publish a bounded best-effort collection ID hint; hidden score operations never publish. No new database migration is required.
+Set `COLLECTION_REALTIME_ENABLED=true` only after installing the compatible scoped Socket.IO service. Existing `SOCKET_IO_API_URL` and registered `SOCKET_IO_API_KEY` supply the trusted publisher. Disabled by default; REST reads/polling remain authoritative. Actual committed visible changes and changes in known-round participation publish a bounded best-effort collection ID hint; hidden score/comment-only edits and unknown disclosure never publish. Private participants are returned without scores, comments, dates or aggregates. No new database migration is required.
 
 
 ### Durable earned badge celebration (V34)

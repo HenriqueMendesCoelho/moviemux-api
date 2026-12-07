@@ -6,7 +6,7 @@ import java.util.UUID;
 
 public final class NotificationView {
     private NotificationView() {}
-    public enum Kind { COLLECTION_MOVIE_ADDED, RECOMMENDATION_RECEIVED, FRIENDSHIP_REQUESTED, WATCHLIST_MOVIE_ADDED }
+    public enum Kind { COLLECTION_MOVIE_ADDED, RECOMMENDATION_RECEIVED, FRIENDSHIP_REQUESTED, WATCHLIST_MOVIE_ADDED, WATCHLIST_FOLLOWED }
     public record Item(UUID notificationId, Kind kind, OffsetDateTime createdAt, boolean unread,
                        String title, String collectionName, UUID scopeId, UUID targetId) {}
     public record Page(List<Item> items, UUID nextCursor) {}

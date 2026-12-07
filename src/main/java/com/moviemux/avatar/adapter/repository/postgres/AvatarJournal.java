@@ -100,6 +100,8 @@ public class AvatarJournal {
            exists(select 1 from user_roles ar where ar.user_id=:actor and ar.roles=1)
            or exists(select 1 from friendship_pair p where p.low_id=least(:actor,t.account_id)
                  and p.high_id=greatest(:actor,t.account_id) and p.state='ACCEPTED')
+           or exists(select 1 from user_wishlist w join user_wishlist_follow f on f.wishlist_id=w.id
+                 where w.user_id=:actor and w.shareable and f.follower_id=t.account_id)
            or exists(select 1 from recommendation_message msg where
                  (msg.sender_id=:actor and msg.recipient_id=t.account_id) or (msg.recipient_id=:actor and msg.sender_id=t.account_id))
            or exists(select 1 from film_scope r join ranking_membership peer

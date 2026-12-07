@@ -1,5 +1,6 @@
 package com.moviemux.series.domain.repository;
 import com.moviemux.series.domain.model.TvCatalog;
+import com.moviemux.rankingcontent.domain.model.RatingComment;
 import com.moviemux.series.domain.model.TvCollections.*;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -15,6 +16,7 @@ public interface TvCollectionContent {
   List<Episode> episodes(UUID collection,UUID entry,UUID season,UUID actor);
   EpisodeDetail episode(UUID collection,UUID entry,UUID episode,UUID actor);
   Reviews reviews(UUID collection,UUID entry,UUID episode,UUID actor);
-  Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score);
+  default Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score){return rate(collection,entry,episode,actor,score,RatingComment.omitted());}
+  Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score,RatingComment comment);
   Disclosure reveal(UUID collection,UUID entry,UUID episode,UUID actor);
 }
