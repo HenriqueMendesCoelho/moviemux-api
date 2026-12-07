@@ -84,7 +84,8 @@ class SchemaExportTest {
             .findFirst().orElseThrow();
         assertThat(expected.remove(historicalMovie)).isTrue();
         expected.add(historicalMovie.replace("imdb_id varchar(255) unique, original_title",
-            "imdb_id varchar(255) unique, legacy_eligible boolean not null, original_title")\n            .replace("description text not null, director", "description text not null, description_en text, director"));
+            "imdb_id varchar(255) unique, legacy_eligible boolean not null, original_title")
+            .replace("description text not null, director", "description text not null, description_en text, director"));
         assertThat(statements(SchemaMetadata.exportDdl().replace("alter table if exists ", "alter table ")))
                 .hasSize(22).containsExactlyInAnyOrderElementsOf(expected);
     }
