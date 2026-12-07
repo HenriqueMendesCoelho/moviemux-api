@@ -1,6 +1,7 @@
 package com.moviemux.series;
 
 import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -98,5 +99,12 @@ class TvCollectionControllerTest {
     when(provider.season(123,1,"pt-BR")).thenReturn(new TvCatalog.SeasonDetails(902,1,List.of()));
     mvc.perform(post(sync)).andExpect(status().isConflict());
     verify(content,never()).sync(any(),any(),any(),any(),any(),any(),any());
+  }
+  @Test void legacyRatingOverloadsRetainTransactionMetadata() throws Exception {
+    var attributes = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource();
+    var episode = com.moviemux.series.domain.repository.TvCollectionContent.class.getMethod("rate", UUID.class, UUID.class, UUID.class, UUID.class, int.class);
+    var scope = com.moviemux.series.domain.repository.TvScopeRatings.class.getMethod("rate", com.moviemux.series.domain.repository.TvScopeRatings.Target.class, int.class);
+    assertThat(attributes.getTransactionAttribute(episode,com.moviemux.series.adapter.repository.postgres.TvCollectionContentPostgresAdapter.class)).isNotNull();
+    assertThat(attributes.getTransactionAttribute(scope,com.moviemux.series.adapter.repository.postgres.TvScopeRatingsPostgresAdapter.class)).isNotNull();
   }
 }

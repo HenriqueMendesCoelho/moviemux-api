@@ -179,6 +179,10 @@ public class TvCollectionContentPostgresAdapter implements TvCollectionContent {
       """,ratingScope(collection,entry,episode,actor,e),(r,i)->new Review(r.getString("display_name"),r.getInt("score"),DisplayProgressionBadge.project(r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null,r.getString("comment")));
     return new Reviews(true,rows);
   }
+  // Explicit override keeps legacy score-only requests inside the class-level transaction proxy.
+  @Override public Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score){
+    return rate(collection,entry,episode,actor,score,RatingComment.omitted());
+  }
   @Override public Rating rate(UUID collection,UUID entry,UUID episode,UUID actor,int score,RatingComment comment){
     if(score<0||score>10)throw new IllegalArgumentException("Invalid episode score");
     access.require(collection,actor,Capability.READ,Capability.RATE_OWN);var e=entry(collection,entry);

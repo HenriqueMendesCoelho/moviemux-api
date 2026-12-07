@@ -66,7 +66,7 @@ class FlywayMigrationIT {
     void emptyDatabaseMigratesBeforeJpaValidationAndRestartDoesNotReapply() throws Exception {
         Flyway flyway = latestFlyway();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(47);
-        assertThat(count("select count(*) from information_schema.tables where table_schema='" + schema + "'" )).isEqualTo(69);
+        assertThat(count("select count(*) from information_schema.tables where table_schema='" + schema + "'" )).isEqualTo(73);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='3' and success")).isEqualTo(1);
@@ -139,7 +139,7 @@ class FlywayMigrationIT {
             st.execute("create role moviemux_runtime login password 'synthetic-migration-fixture'");
             try {
                 st.execute("grant usage on schema " + schema + " to moviemux_runtime");
-                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(22);
+                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(25);
                 assertThat(latestFlyway().migrate().migrationsExecuted).isZero();
 
                 // Real login, not SET ROLE or a privileged datasource.
@@ -456,7 +456,7 @@ class FlywayMigrationIT {
           st.execute("insert into ranking_membership_grant(ranking_id,user_id,capability) values ('"+rank+"','"+full+"','"+grant+"')");
         c.commit();c.setAutoCommit(true);
       }
-      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(19);
+      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(22);
       String grants=schema+".ranking_membership_grant";
       assertThat(count("select count(*) from "+grants+" where capability like 'REVEAL_%'")).isEqualTo(3);
       assertThat(count("select count(*) from "+grants+" where user_id='"+contributor+"' and capability='REVEAL_OWN_ENTRY'")).isEqualTo(1);
@@ -550,7 +550,7 @@ class FlywayMigrationIT {
         assertThat(historicalFlyway().migrate().migrationsExecuted).isZero();
         assertThat(catalog()).isEqualTo(before);
         assertThatThrownBy(this::validateJpa).hasMessageContaining("legacy_eligible");
-        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(43);
+        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(46);
         validateJpa();
         var upgraded = catalog();
 

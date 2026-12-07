@@ -91,6 +91,9 @@ public class TvScopeRatingsPostgresAdapter implements TvScopeRatings {
           r.getString("badge_name"),r.getBigDecimal("badge_xp"),r.getBoolean("badge_legacy")),avatarEnabled.enabled()?AvatarPath.of(r.getObject("avatar_version",UUID.class),r.getString("badge_name")):null,r.getString("comment")));
     return new Reviews(true,rows);
   }
+  @Override public void rate(Target target,int score) {
+    rate(target,score,RatingComment.omitted());
+  }
   @Override public void rate(Target target,int score,RatingComment comment) {
     if(score<0||score>10)throw new IllegalArgumentException("Invalid TV score");
     var s=scope(target,true);s.p.addValue("score",score).addValue("comment",comment.value(),java.sql.Types.VARCHAR).addValue("commentSupplied",comment.supplied());

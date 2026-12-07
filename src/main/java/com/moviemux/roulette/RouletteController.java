@@ -12,7 +12,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/movies/collections/{collection}/roulette")
+@RequestMapping({"/movies/collections/{collection}/roulette", "/rankings/{collection}/roulette"})
 public class RouletteController {
   private final RouletteStore store;
   public RouletteController(RouletteStore store){this.store=store;}
