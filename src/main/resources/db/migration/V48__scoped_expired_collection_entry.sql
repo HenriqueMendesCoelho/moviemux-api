@@ -21,6 +21,10 @@ begin
                 where m.ranking_id=scope_id and m.live_entry_id=target_entry);
             update legacy_ranking_movie_map set live_entry_id=null,live_round_id=null,purged_at=clock_timestamp()
               where ranking_id=scope_id and live_entry_id=target_entry;
+            -- Deferred provenance validation must run within this narrow definer scope,
+            -- not at commit as the restricted application role.
+            set constraints legacy_ranking_map_requires_closed_replay immediate;
+            set constraints legacy_ranking_map_requires_closed_replay deferred;
             delete from ranking_movie_rating n using ranking_movie_round r
               where n.ranking_id=r.ranking_id and n.round_id=r.round_id
                 and r.ranking_id=scope_id and r.entry_id=target_entry;

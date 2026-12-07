@@ -1210,7 +1210,10 @@ class RankingAccessListHttpIT {
     assertThat(rankingJsonAction(owner,"PUT",edit,JSON.createObjectNode().put("entry_description","Preserved on recovery")).status()).isEqualTo(200);
     jdbc.update("update ranking_movie_entry set removed_at=now(),removal_token=? where ranking_id=? and entry_id=?",UUID.randomUUID(),rank,entry);
     assertThat(rankingJsonAction(owner,"PUT",edit,replacement).status()).isEqualTo(404);
-    var restored=rankingJsonAction(owner,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()).put("entry_description","Not an edit"));
+    var confirm=rankingJsonAction(owner,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()).put("entry_description","Not an edit"));
+    assertThat(confirm.status()).isEqualTo(409);
+    assertThat(confirm.body().required("code").asText()).isEqualTo("ranking.entry_recovery_required");
+    var restored=rankingJsonAction(owner,"POST",base+"/entries/catalog",JSON.createObjectNode().put("movie_id",movie.toString()).put("recovery_token",confirm.body().required("removal_token").asText()));
     assertThat(restored.status()).isEqualTo(200);
     assertThat(restored.body()).isEqualTo(add.body());
     assertThat(request(detail,owner.token(),Map.of()).body().required("entry_description").asText()).isEqualTo("Preserved on recovery");
