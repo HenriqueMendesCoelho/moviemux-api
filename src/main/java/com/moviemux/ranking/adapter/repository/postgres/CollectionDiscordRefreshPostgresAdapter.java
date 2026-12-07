@@ -3,7 +3,7 @@ package com.moviemux.ranking.adapter.repository.postgres;
 import com.moviemux.ranking.adapter.repository.rest.CollectionDiscordTransport;
 import com.moviemux.ranking.domain.port.DispatchCollectionIntegrationRefresh;
 import com.moviemux.ranking.domain.model.CollectionDiscordPresentation;
-import com.moviemux.rankingcontent.domain.model.TmdbPickerMovie;
+import java.util.regex.Pattern;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
@@ -217,15 +217,19 @@ public class CollectionDiscordRefreshPostgresAdapter implements DispatchCollecti
   }
   // Discord fetches the image, so only canonical TMDB CDN paths are eligible. Other
   // poster hosts or malformed URLs are omitted rather than relaying arbitrary URLs.
+  private static final Pattern POSTER_PATH = Pattern.compile("/[A-Za-z0-9_-]+[.](?:jpg|jpeg|png|webp)");
+  private static boolean isSafePosterPath(String path) {
+    return path != null && path.length() <= 255 && POSTER_PATH.matcher(path).matches();
+  }
   private static String posterUrl(String image) {
-    if(TmdbPickerMovie.isSafePosterPath(image))return "https://image.tmdb.org/t/p/original"+image;
+    if(isSafePosterPath(image))return "https://image.tmdb.org/t/p/original"+image;
     if(image==null||image.length()>300)return null;
     String prefix="https://image.tmdb.org/t/p/";
     if(!image.startsWith(prefix))return null;
     String path=image.substring(prefix.length());
     int slash=path.indexOf('/');
     if(slash<0||!path.substring(0,slash).matches("original|w[0-9]{2,4}"))return null;
-    return TmdbPickerMovie.isSafePosterPath(path.substring(slash))?image:null;
+    return isSafePosterPath(path.substring(slash))?image:null;
   }
   private static String plainText(String text) {
     // Escape Discord markdown delimiters; explicit allowed_mentions below suppresses mentions.
