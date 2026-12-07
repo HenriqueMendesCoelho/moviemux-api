@@ -553,7 +553,7 @@ class FlywayMigrationIT {
         assertThat(count("insert into " + schema + ".user_invites(code) values ('second-synthetic-invite') returning id")).isEqualTo(2);
         assertThat(count("select count(*) from " + schema + ".migration_probe")).isEqualTo(1);
         // That synthetic history pins the historical V1 layout and cannot start the current ORM.
-        assertThatThrownBy(this::validateJpa).hasMessageContaining("legacy_eligible");
+        assertThatThrownBy(this::validateJpa).hasMessageContaining("description_en");
     }
 
     @Test
@@ -570,7 +570,7 @@ class FlywayMigrationIT {
         historicalFlyway().baseline(); // Explicit adoption is permitted only for this inspected, disposable fixture.
         assertThat(historicalFlyway().migrate().migrationsExecuted).isZero();
         assertThat(catalog()).isEqualTo(before);
-        assertThatThrownBy(this::validateJpa).hasMessageContaining("legacy_eligible");
+        assertThatThrownBy(this::validateJpa).hasMessageContaining("description_en");
         assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(49);
         validateJpa();
         var upgraded = catalog();

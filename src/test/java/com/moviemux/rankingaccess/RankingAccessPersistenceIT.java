@@ -196,7 +196,12 @@ class RankingAccessPersistenceIT {
     expectedLegacyMovieCatalog.addAll(List.of("movie:legacy_eligible:boolean:bool::NO:true:NO:",
         "movie:manual_command_id:uuid:uuid::YES::NO:",
         "movie:manual_command_version:smallint:int2::YES::NO:",
-        "movie:manual_command_fingerprint:character varying:varchar:64:YES::NO:"));
+        "movie:manual_command_fingerprint:character varying:varchar:64:YES::NO:",
+        "movie:description_en:text:text::YES::NO:",
+        "movie:metadata_manual_override:boolean:bool::NO:false:NO:",
+        "movie:metadata_next_refresh_at:timestamp with time zone:timestamptz::YES::NO:",
+        "movie:metadata_last_success_at:timestamp with time zone:timestamptz::YES::NO:",
+        "movie:metadata_refresh_failures:integer:int4::NO:0:NO:"));
     for (String oldDefinition : List.of(
         "movie:portuguese_title:character varying:varchar:150:NO::NO:",
         "movie:english_title:character varying:varchar:150:NO::NO:",
@@ -209,7 +214,8 @@ class RankingAccessPersistenceIT {
         "ranking_movie_entry", "ranking_movie_round", "ranking_movie_rating",
         "legacy_ranking_migration", "legacy_ranking_movie_map", "ranking_invitation", "ranking_invitation_address",
         "ranking_rating_copy_receipt", "registration_waitlist", "collection_integration", "collection_integration_message", "collection_integration_refresh", "user_preferred_movie_collection", "ranking_movie_rating_recovery", "ranking_admission_request","ranking_share_token","tv_series_catalog","tv_season_catalog","tv_episode_catalog","progression_account","progression_claim","progression_navigation_recent","tv_collection","tv_collection_membership","tv_collection_grant","tv_collection_invitation","tv_collection_entry","tv_episode_disclosure","tv_episode_rating","progression_legacy_badge","progression_legacy_badge_audit","recommendation_message","friendship_pair","friendship_request_event","tv_series_rating","tv_series_disclosure","tv_season_rating","tv_season_disclosure","friendship_username","friendship_username_lookup_day","profile_avatar_object","user_profile_avatar","profile_avatar_upload_day","account_notification","resource_cover_object","collection_cover","watchlist_cover","resource_cover_upload_day","user_wishlist_follow","roulette_event","roulette_participant","roulette_contribution","roulette_draw");
-    assertThat(tables()).containsExactlyInAnyOrderElementsOf(union(union(oldTables, newTables),Set.of("legacy_board_cutover", "instance_registration_policy")));
+    assertThat(tables()).containsExactlyInAnyOrderElementsOf(union(union(oldTables, newTables),Set.of("legacy_board_cutover", "instance_registration_policy", "movie_metadata_refresh_budget")));
+    assertThat(jdbc.queryForList("select attempts from movie_metadata_refresh_budget",Integer.class)).containsExactly(0);
     assertThat(jdbc.queryForList("select phase from legacy_board_cutover",String.class)).containsExactly("LEGACY");
     assertThat(jdbc.queryForList("select mode from instance_registration_policy",String.class)).containsExactly("INVITE_ONLY");
     assertThat(jdbc.queryForList("select bootstrap_completed from instance_registration_policy",Boolean.class)).containsExactly(true);
@@ -226,13 +232,20 @@ class RankingAccessPersistenceIT {
     assertThat(upgraded.stream().filter(definition -> definition.startsWith(manualUnique)).toList())
         .hasSize(2).anyMatch(definition -> definition.equals(manualUnique + "UNIQUE (manual_command_id)"))
         .anyMatch(definition -> definition.endsWith("USING btree (manual_command_id)"));
-    assertThat(upgraded.stream().filter(definition -> !definition.startsWith(checkPrefix)
+    String refreshCheck = "movie:movie_metadata_refresh_failures_check:";
+    String refreshIndex = "movie:movie_metadata_refresh_due_idx:";
+    assertThat(upgraded.stream().filter(definition -> definition.startsWith(refreshCheck)).toList())
+        .singleElement().satisfies(definition -> assertThat(definition).contains("metadata_refresh_failures", "20"));
+    assertThat(upgraded.stream().filter(definition -> definition.startsWith(refreshIndex)).toList())
+        .singleElement().satisfies(definition -> assertThat(definition).contains("metadata_next_refresh_at", "tmdb_id"));
+    assertThat(upgraded.stream().filter(definition -> !definition.startsWith(refreshCheck)
+        && !definition.startsWith(refreshIndex) && !definition.startsWith(checkPrefix)
         && !definition.startsWith(manualCheck) && !definition.startsWith(manualUnique)).toList())
         .containsExactlyInAnyOrderElementsOf(expectedLegacyMovieCatalog);
     assertThat(tableRows(oldTables)).isEqualTo(beforeRows);
     assertThat(jdbc.queryForList("select legacy_eligible from movie", Boolean.class)).containsExactly(true);
     assertThat(jdbc.queryForList("select version||':'||type||':'||success::text from flyway_schema_history order by installed_rank", String.class))
-        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true","29:SQL:true","30:SQL:true","31:SQL:true","32:SQL:true","33:SQL:true","34:SQL:true","35:SQL:true","36:SQL:true","37:SQL:true","38:SQL:true","39:SQL:true","40:SQL:true","41:SQL:true","42:SQL:true","43:SQL:true","44:SQL:true","45:SQL:true","46:SQL:true","47:SQL:true","48:SQL:true","49:SQL:true");
+        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true","29:SQL:true","30:SQL:true","31:SQL:true","32:SQL:true","33:SQL:true","34:SQL:true","35:SQL:true","36:SQL:true","37:SQL:true","38:SQL:true","39:SQL:true","40:SQL:true","41:SQL:true","42:SQL:true","43:SQL:true","44:SQL:true","45:SQL:true","46:SQL:true","47:SQL:true","48:SQL:true","49:SQL:true","50:SQL:true");
     assertThat(adopted.migrate().migrationsExecuted).isZero();
     assertThat(catalog(oldTables)).containsExactlyElementsOf(upgraded);
     assertThat(tableRows(oldTables)).isEqualTo(beforeRows);
@@ -240,16 +253,16 @@ class RankingAccessPersistenceIT {
     assertThat(tableRows(newTables).entrySet()).filteredOn(row -> !row.getKey().equals("progression_claim")).allSatisfy(row -> assertThat(row.getValue()).isEmpty());
     assertThat(jdbc.queryForList("select event_kind||':'||units from progression_claim order by event_kind",String.class)).containsExactly("MOVIE_INCLUSION:0","MOVIE_RATING:0");
     assertThat(jdbc.queryForList("select version||':'||type||':'||success::text from flyway_schema_history order by installed_rank", String.class))
-        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true","29:SQL:true","30:SQL:true","31:SQL:true","32:SQL:true","33:SQL:true","34:SQL:true","35:SQL:true","36:SQL:true","37:SQL:true","38:SQL:true","39:SQL:true","40:SQL:true","41:SQL:true","42:SQL:true","43:SQL:true","44:SQL:true","45:SQL:true","46:SQL:true","47:SQL:true","48:SQL:true","49:SQL:true");
+        .containsExactly("1:BASELINE:true", "2:SQL:true", "3:SQL:true", "4:SQL:true", "5:SQL:true", "6:SQL:true", "7:SQL:true", "8:SQL:true", "9:SQL:true", "10:SQL:true", "11:SQL:true", "12:SQL:true", "13:SQL:true", "14:SQL:true", "15:SQL:true", "16:SQL:true", "17:SQL:true", "18:SQL:true", "19:SQL:true", "20:SQL:true", "21:SQL:true", "22:SQL:true", "23:SQL:true", "24:SQL:true", "25:SQL:true", "26:SQL:true", "27:SQL:true","28:SQL:true","29:SQL:true","30:SQL:true","31:SQL:true","32:SQL:true","33:SQL:true","34:SQL:true","35:SQL:true","36:SQL:true","37:SQL:true","38:SQL:true","39:SQL:true","40:SQL:true","41:SQL:true","42:SQL:true","43:SQL:true","44:SQL:true","45:SQL:true","46:SQL:true","47:SQL:true","48:SQL:true","49:SQL:true","50:SQL:true");
   }
 
   private Map<String, List<String>> tableRows(Set<String> tableNames) {
     var result = new TreeMap<String, List<String>>();
     // Identifiers originate only from this isolated schema's catalog or fixed test table names.
     for (String table : tableNames) {
-      // Compare every V1 field, omitting only the explicitly additive V12/V18 movie columns.
+      // Compare every V1 field, omitting only the explicitly additive V12/V18/V50 movie columns.
       String row = table.equals("movie")
-          ? "(to_jsonb(t) - 'legacy_eligible' - 'manual_command_id' - 'manual_command_version' - 'manual_command_fingerprint')::text"
+          ? "(to_jsonb(t) - 'legacy_eligible' - 'manual_command_id' - 'manual_command_version' - 'manual_command_fingerprint' - 'description_en' - 'metadata_manual_override' - 'metadata_next_refresh_at' - 'metadata_last_success_at' - 'metadata_refresh_failures')::text"
           : "row_to_json(t)::text";
       result.put(table, jdbc.queryForList("select " + row + " from \"" + table + "\" t order by 1", String.class));
     }
