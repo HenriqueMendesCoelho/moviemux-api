@@ -8,7 +8,7 @@ public final class NotificationView {
     private NotificationView() {}
     public enum Kind { COLLECTION_MOVIE_ADDED, RECOMMENDATION_RECEIVED, FRIENDSHIP_REQUESTED, WATCHLIST_MOVIE_ADDED, WATCHLIST_FOLLOWED }
     public record Item(UUID notificationId, Kind kind, OffsetDateTime createdAt, boolean unread,
-                       String title, String collectionName, UUID scopeId, UUID targetId) {}
+                       String title, String collectionName, UUID scopeId, UUID targetId, String watchlistOwnerName) {}
     public record Page(List<Item> items, UUID nextCursor) {}
     public record Count(long count) {}
 }

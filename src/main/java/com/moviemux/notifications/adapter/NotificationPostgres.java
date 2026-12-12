@@ -25,7 +25,7 @@ public class NotificationPostgres {
             select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,
                    coalesce(nullif(btrim(regexp_replace(m.portuguese_title,'[[:cntrl:]]',' ','g')),''),
                             nullif(btrim(regexp_replace(m.english_title,'[[:cntrl:]]',' ','g')),''),'MovieMux') title,
-                   nullif(btrim(regexp_replace(r.name,'[[:cntrl:]]',' ','g')),'') collection_name
+                   nullif(btrim(regexp_replace(r.name,'[[:cntrl:]]',' ','g')),'') collection_name, null::varchar watchlist_owner_name
             from recent n join ranking r on r.id=n.scope_id and r.archived_at is null
             join ranking_membership member on member.ranking_id=r.id and member.user_id=:actor and member.active
             join ranking_movie_entry e on e.ranking_id=r.id and e.entry_id=n.target_id and e.removed_at is null
@@ -34,11 +34,11 @@ public class NotificationPostgres {
               and (r.owner_user_id=:actor or exists(select 1 from ranking_membership_grant g
                   where g.ranking_id=r.id and g.user_id=:actor and g.capability='READ'))
             union all
-            select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,coalesce(nullif(btrim(regexp_replace(m.title,'[[:cntrl:]]',' ','g')),''),'MovieMux') title,null::varchar collection_name
+            select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,coalesce(nullif(btrim(regexp_replace(m.title,'[[:cntrl:]]',' ','g')),''),'MovieMux') title,null::varchar collection_name, null::varchar watchlist_owner_name
             from recent n join recommendation_message m on m.id=n.target_id and m.recipient_id=:actor
             where n.kind='RECOMMENDATION_RECEIVED'
             union all
-            select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,coalesce(nullif(btrim(regexp_replace(u.name,'[[:cntrl:]]',' ','g')),''),'MovieMux') title,null::varchar collection_name
+            select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,coalesce(nullif(btrim(regexp_replace(u.name,'[[:cntrl:]]',' ','g')),''),'MovieMux') title,null::varchar collection_name, null::varchar watchlist_owner_name
             from recent n join friendship_request_event f on f.id=n.event_id
             join friendship_pair p on p.id=f.pair_id and p.id=n.target_id
             join "user" u on u.id=f.requester_id
@@ -52,8 +52,10 @@ public class NotificationPostgres {
             select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,
                    coalesce(nullif(btrim(regexp_replace(m.title,'[[:cntrl:]]',' ','g')),''),
                             nullif(btrim(regexp_replace(m.title_english,'[[:cntrl:]]',' ','g')),''),'MovieMux') title,
-                   nullif(btrim(regexp_replace(w.name,'[[:cntrl:]]',' ','g')),'') collection_name
+                   nullif(btrim(regexp_replace(w.name,'[[:cntrl:]]',' ','g')),'') collection_name,
+                   left(nullif(btrim(regexp_replace(owner.name,'[[:cntrl:]]',' ','g')),''),150) watchlist_owner_name
             from recent n join user_wishlist w on w.id=n.scope_id and w.shareable and w.user_id<>:actor
+            left join "user" owner on owner.id=w.user_id
             join user_wishlist_follow f on f.wishlist_id=w.id and f.follower_id=:actor
             join movie_wishlist_user_wishlist member on member.wishlist_id=w.id and member.movie_id=n.media_id
             join movie_wishlist m on m.tmdb_id=member.movie_id
@@ -61,7 +63,7 @@ public class NotificationPostgres {
             union all
             select n.id,n.kind,n.created_at,n.read_at,n.scope_id,n.target_id,
                    left(coalesce(nullif(btrim(regexp_replace(u.name,'[[:cntrl:]]',' ','g')),''),'MovieMux'),150) title,
-                   nullif(btrim(regexp_replace(w.name,'[[:cntrl:]]',' ','g')),'') collection_name
+                   nullif(btrim(regexp_replace(w.name,'[[:cntrl:]]',' ','g')),'') collection_name, null::varchar watchlist_owner_name
             from recent n join user_wishlist w on w.id=n.scope_id and w.shareable and w.user_id=:actor
             join user_wishlist_follow f on f.wishlist_id=w.id and f.follower_id=n.event_id
             join "user" u on u.id=f.follower_id
@@ -85,7 +87,7 @@ public class NotificationPostgres {
                 rs.getObject("id",UUID.class),NotificationView.Kind.valueOf(rs.getString("kind")),
                 rs.getObject("created_at",java.time.OffsetDateTime.class),rs.getObject("read_at") == null,
                 rs.getString("title"),rs.getString("collection_name"),rs.getObject("scope_id",UUID.class),
-                rs.getObject("target_id",UUID.class)));
+                rs.getObject("target_id",UUID.class),rs.getString("watchlist_owner_name")));
         List<NotificationView.Item> items=rows.stream().limit(limit).toList();
         return new NotificationView.Page(items,rows.size()>limit?items.getLast().notificationId():null);
     }

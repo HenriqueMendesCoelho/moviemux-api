@@ -26,10 +26,13 @@ public class NotificationController {
     public NotificationController(NotificationPostgres store) { this.store=store; }
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record ItemResponse(UUID notificationId,NotificationView.Kind kind,OffsetDateTime createdAt,boolean unread,
-        String title,String collectionName,UUID scopeId,UUID targetId) {
-        static ItemResponse from(NotificationView.Item item) {
+        String title,String collectionName,UUID scopeId,UUID targetId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String watchlistOwnerName) {
+        static ItemResponse from(NotificationView.Item item,boolean includeWatchlistOwner) {
             return new ItemResponse(item.notificationId(),item.kind(),item.createdAt(),item.unread(),
-                item.title(),item.collectionName(),item.scopeId(),item.targetId());
+                item.title(),item.collectionName(),item.scopeId(),item.targetId(),
+                includeWatchlistOwner && item.kind()==NotificationView.Kind.WATCHLIST_MOVIE_ADDED
+                    ? item.watchlistOwnerName() : null);
         }
     }
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -45,7 +48,8 @@ public class NotificationController {
         if(limit!=null && (!limit.matches("[1-9][0-9]?") || Integer.parseInt(limit)>50))throw new Invalid();
         String after=request.getParameter("after");
         var page=store.list(actor,after==null?null:uuid(after),limit==null?20:Integer.parseInt(limit));
-        return ok(new PageResponse(page.items().stream().map(ItemResponse::from).toList(),page.nextCursor()));
+        boolean includeWatchlistOwner="1".equals(request.getHeader("X-MovieMux-Notification-Owner"));
+        return ok(new PageResponse(page.items().stream().map(item->ItemResponse.from(item,includeWatchlistOwner)).toList(),page.nextCursor()));
     }
 
     @GetMapping("/unread-count")

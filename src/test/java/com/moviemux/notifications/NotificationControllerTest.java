@@ -3,6 +3,9 @@ package com.moviemux.notifications;
 import com.moviemux.notifications.adapter.NotificationController;
 import com.moviemux.notifications.adapter.NotificationPostgres;
 import com.moviemux.notifications.domain.NotificationView;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,23 @@ class NotificationControllerTest {
         assertThat(result.getStatusCode().value()).isEqualTo(200);
         assertThat(result.getHeaders().getCacheControl()).isEqualTo("no-store");
         verify(store).list(actor,null,20);
+    }
+    @Test void ownerFieldIsNegotiatedWithoutChangingLegacyWireShape() {
+        UUID id=UUID.randomUUID();
+        var notices=List.of(
+            new NotificationView.Item(UUID.randomUUID(),NotificationView.Kind.WATCHLIST_MOVIE_ADDED,
+                OffsetDateTime.now(),true,"Film","Shared",id,id,"List owner"),
+            new NotificationView.Item(UUID.randomUUID(),NotificationView.Kind.WATCHLIST_FOLLOWED,
+                OffsetDateTime.now(),true,"Follower","Shared",id,id,null));
+        when(store.list(actor,null,20)).thenReturn(new NotificationView.Page(notices,null));
+        var json=new ObjectMapper().findAndRegisterModules().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        var request=new MockHttpServletRequest();
+        var legacy=json.valueToTree(controller.page(request,actor,principal).getBody());
+        assertThat(legacy.path("items").get(0).has("watchlist_owner_name")).isFalse();
+        request.addHeader("X-MovieMux-Notification-Owner","1");
+        var optedIn=json.valueToTree(controller.page(request,actor,principal).getBody());
+        assertThat(optedIn.path("items").get(0).path("watchlist_owner_name").asText()).isEqualTo("List owner");
+        assertThat(optedIn.path("items").get(1).has("watchlist_owner_name")).isFalse();
     }
     @Test void invalidLimitDuplicateInputAndMissingPrincipalFailBeforeRepository() {
         var tooMany=new MockHttpServletRequest();tooMany.setParameter("limit","51");

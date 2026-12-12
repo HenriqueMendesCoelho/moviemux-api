@@ -110,6 +110,10 @@ class WishlistFollowIntegrationIT {
     assertThat(notifications.unread(stranger)).isZero();
     var item=notifications.list(reader,null,1).items().getFirst();
     assertThat(item.kind().name()).isEqualTo("WATCHLIST_MOVIE_ADDED");
+    assertThat(item.watchlistOwnerName()).isEqualTo("Owner");
+    jdbc.update("update \"user\" set name=? where id=?","Renamed owner",owner);
+    assertThat(notifications.list(reader,null,1).items().getFirst().watchlistOwnerName())
+        .isEqualTo("Renamed owner");
     assertThat(item.scopeId()).isEqualTo(shared);
     assertThat(item.targetId()).isEqualTo(shared);
     jdbc.update("update movie_wishlist_user_wishlist set wishlist_order=3 where wishlist_id=? and movie_id=102",shared);
@@ -144,6 +148,7 @@ class WishlistFollowIntegrationIT {
     var notices=notifications.list(owner,null,20).items();
     assertThat(notices).allSatisfy(n->{
       assertThat(n.kind().name()).isEqualTo("WATCHLIST_FOLLOWED");
+      assertThat(n.watchlistOwnerName()).isNull();
       assertThat(n.targetId()).isEqualTo(shared);
       assertThat(n.scopeId()).isEqualTo(shared);
     });
