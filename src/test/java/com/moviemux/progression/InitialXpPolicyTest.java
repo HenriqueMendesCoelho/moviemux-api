@@ -16,6 +16,5 @@ class InitialXpPolicyTest {
     assertThat(c.calculate(BigInteger.valueOf(2200)).level()).isEqualTo(3);
     assertThat(c.calculate(p.thresholdAt(2_000_000)).level()).isEqualTo(2_000_000);
     assertThat(InitialXpPolicy.EPISODE_RATING_UNITS).isLessThan(InitialXpPolicy.MOVIE_RATING_UNITS);
-    assertThat(InitialXpPolicy.DAILY_NAVIGATION_UNITS).isEqualTo(500);
   }
 }

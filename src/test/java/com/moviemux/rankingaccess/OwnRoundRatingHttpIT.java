@@ -268,17 +268,18 @@ class OwnRoundRatingHttpIT {
     assertRating(send("PATCH",rank,round,actor.token(),"{\"score\":10}"),200,round,10);
     assertThat(progress(actor,null).body().required("total_xp").asText()).isEqualTo("10.0");
     String collection="{\"action\":\"OPEN_COLLECTION\",\"collection_id\":\""+rank+"\"}";
-    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("10.1");
-    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("10.1");
+    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("20.0");
+    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("20.0");
     jdbc.update("update "+table("progression_navigation_recent")+" set awarded_at=clock_timestamp()-interval '61 seconds' where account_id=?",actor.id());
-    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("10.2");
-    jdbc.update("update "+table("progression_account")+" set navigation_units=499 where account_id=?", actor.id());
-    assertThat(progress(actor,"{\"action\":\"OPEN_DISCOVER\"}").body().required("total_xp").asText()).isEqualTo("10.3");
-    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\"}").body().required("total_xp").asText()).isEqualTo("10.3");
+    assertThat(progress(actor,collection).body().required("total_xp").asText()).isEqualTo("30.0");
+    jdbc.update("update "+table("progression_account")+" set navigation_units=950 where account_id=?", actor.id());
+    assertThat(progress(actor,"{\"action\":\"OPEN_DISCOVER\"}").body().required("total_xp").asText()).isEqualTo("35.0");
+    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\"}").body().required("total_xp").asText()).isEqualTo("35.0");
+    assertThat(jdbc.queryForObject("select navigation_units from "+table("progression_account")+" where account_id=?", Integer.class, actor.id())).isEqualTo(1000);
     assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\",\"xp\":100}").status()).isEqualTo(400);
     assertThat(progress(user(false),collection).status()).isEqualTo(404);
     jdbc.update("update "+table("progression_account")+" set navigation_day=navigation_day-1 where account_id=?",actor.id());
-    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\"}").body().required("total_xp").asText()).isEqualTo("10.4");
+    assertThat(progress(actor,"{\"action\":\"OPEN_PROFILE\"}").body().required("total_xp").asText()).isEqualTo("45.0");
   }
   private ApiResponse progress(Account actor,String body) throws Exception {
     var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/monolith/progression/me"+(body==null?"":"/navigation")))

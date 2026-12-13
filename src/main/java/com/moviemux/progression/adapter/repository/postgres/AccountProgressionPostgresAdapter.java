@@ -7,6 +7,7 @@ import com.moviemux.progression.domain.model.LevelBadge;
 import com.moviemux.progression.domain.model.LevelProgress;
 import com.moviemux.progression.domain.model.LevelProgressCalculator;
 import com.moviemux.progression.domain.model.SemanticNavigation;
+import com.moviemux.progression.domain.model.NavigationXpPolicy;
 import com.moviemux.progression.domain.repository.AccountProgression;
 import com.moviemux.progression.domain.repository.ProgressionEarning;
 import java.math.BigDecimal;
@@ -74,7 +75,8 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
     OffsetDateTime now=jdbc.queryForObject("select clock_timestamp()",Map.of(),OffsetDateTime.class);
     LocalDate day=now.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
     int used=day.equals(state.day())?state.units():0;
-    if(used>=InitialXpPolicy.DAILY_NAVIGATION_UNITS) return snapshot(accountId);
+    int award=NavigationXpPolicy.award(used);
+    if(award==0) return snapshot(accountId);
     // Resolve canonical movie instead of trusting collection entry IDs as distinct content.
     UUID item=navigation.collectionId()==null?GLOBAL_ITEM:navigation.collectionId();
     if(navigation.entryId()!=null) {
@@ -83,7 +85,7 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
     }
     var params=new HashMap<String,Object>();
     params.put("account",accountId); params.put("action",navigation.action().name()); params.put("item",item);
-    params.put("now",now); params.put("cutoff",now.minusSeconds(InitialXpPolicy.COOLDOWN_SECONDS));
+    params.put("now",now); params.put("cutoff",now.minusSeconds(NavigationXpPolicy.COOLDOWN_SECONDS));
     jdbc.update("delete from progression_navigation_recent where account_id=:account and awarded_at<=:cutoff",params);
     int inserted=jdbc.update("""
         insert into progression_navigation_recent(account_id,action,item_id,awarded_at)
@@ -93,7 +95,7 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
       jdbc.update("""
           update progression_account set xp_units=xp_units+:award,
           navigation_day=:day,navigation_units=:used where account_id=:account
-          """,Map.of("account",accountId,"award",InitialXpPolicy.NAVIGATION_UNITS,"day",day,"used",used+1));
+          """,Map.of("account",accountId,"award",award,"day",day,"used",used+award));
     }
     return snapshot(accountId);
   }
