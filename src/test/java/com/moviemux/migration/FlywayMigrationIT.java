@@ -65,7 +65,7 @@ class FlywayMigrationIT {
     @Test
     void emptyDatabaseMigratesBeforeJpaValidationAndRestartDoesNotReapply() throws Exception {
         Flyway flyway = latestFlyway();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(49);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(50);
         assertThat(count("select count(*) from information_schema.tables where table_schema='" + schema + "'" )).isEqualTo(73);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
@@ -109,11 +109,40 @@ class FlywayMigrationIT {
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='40' and success")).isEqualTo(1);
         for (int version=41; version<=49; version++)
             assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='"+version+"' and success")).isEqualTo(1);
+        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='49.1' and success")).isEqualTo(1);
         validateJpa();
         List<String> before = catalog();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(catalog()).isEqualTo(before);
         assertThatThrownBy(flyway::clean).isInstanceOf(FlywayException.class);
+    }
+
+    @Test
+    void navigationCapUpgradePreservesEarnedXpAndSameDayUsage() throws Exception {
+        configuration().target("49").load().migrate();
+        UUID account = UUID.randomUUID();
+        try (var c = connection(); var st = c.createStatement()) {
+            st.execute("set search_path to " + schema);
+            st.execute("insert into \"user\"(id,created_at,email,name,password) values ('"+account
+                    +"',now(),'progression@example.invalid','Synthetic','synthetic')");
+            st.execute("""
+                insert into progression_account(account_id,xp_units,navigation_day,navigation_units,acknowledged_level_badge)
+                select id,16200,date '2026-01-02',499,10 from "user" where email='progression@example.invalid'
+                """);
+            assertThatThrownBy(() -> st.executeUpdate("update progression_account set navigation_units=501"))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("progression_account_navigation_units_check");
+
+            Flyway upgraded = latestFlyway();
+            assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("49.1");
+            assertThat(count("select count(*) from " + schema + ".progression_account where account_id='"+account
+                    +"' and xp_units=16200 and navigation_day=date '2026-01-02' and navigation_units=499 and acknowledged_level_badge=10"))
+                    .isEqualTo(1);
+            assertThat(st.executeUpdate("update progression_account set navigation_units=1000")).isEqualTo(1);
+            assertThatThrownBy(() -> st.executeUpdate("update progression_account set navigation_units=1001"))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("progression_account_navigation_units_check");
+            assertThat(upgraded.migrate().migrationsExecuted).isZero();
+        }
     }
 
     @Test
@@ -126,7 +155,7 @@ class FlywayMigrationIT {
             st.execute("create schema " + absentSchema);
             try {
                 var absent = configuration().schemas(absentSchema).defaultSchema(absentSchema).load();
-                assertThat(absent.migrate().migrationsExecuted).isEqualTo(49);
+                assertThat(absent.migrate().migrationsExecuted).isEqualTo(50);
                 assertThat(count("select count(*) from pg_roles where rolname='moviemux_runtime'")).isZero();
                 assertThat(absent.migrate().migrationsExecuted).isZero();
             } finally {
@@ -139,7 +168,7 @@ class FlywayMigrationIT {
             st.execute("create role moviemux_runtime login password 'synthetic-migration-fixture'");
             try {
                 st.execute("grant usage on schema " + schema + " to moviemux_runtime");
-                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(27);
+                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(28);
                 assertThat(latestFlyway().migrate().migrationsExecuted).isZero();
 
                 // Real login, not SET ROLE or a privileged datasource.
@@ -465,7 +494,7 @@ class FlywayMigrationIT {
           st.execute("insert into ranking_membership_grant(ranking_id,user_id,capability) values ('"+rank+"','"+full+"','"+grant+"')");
         c.commit();c.setAutoCommit(true);
       }
-      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(24);
+      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(25);
       String grants=schema+".ranking_membership_grant";
       assertThat(count("select count(*) from "+grants+" where capability like 'REVEAL_%'")).isEqualTo(3);
       assertThat(count("select count(*) from "+grants+" where user_id='"+contributor+"' and capability='REVEAL_OWN_ENTRY'")).isEqualTo(1);
@@ -559,7 +588,7 @@ class FlywayMigrationIT {
         assertThat(historicalFlyway().migrate().migrationsExecuted).isZero();
         assertThat(catalog()).isEqualTo(before);
         assertThatThrownBy(this::validateJpa).hasMessageContaining("legacy_eligible");
-        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(48);
+        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(49);
         validateJpa();
         var upgraded = catalog();
 
@@ -644,7 +673,7 @@ class FlywayMigrationIT {
         Files.writeString(v1, migration.replace("varchar(100)", "varchar(101)"));
         Flyway changed = configuration().locations("filesystem:" + changedMigrations).load();
         assertThatThrownBy(changed::migrate).isInstanceOf(FlywayException.class).hasMessageContaining("checksum mismatch");
-        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where success")).isEqualTo(49);
+        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where success")).isEqualTo(50);
     }
 
     @Test
@@ -716,7 +745,7 @@ class FlywayMigrationIT {
         var first = CompletableFuture.supplyAsync(() -> migrateAfter(start));
         var second = CompletableFuture.supplyAsync(() -> migrateAfter(start));
         start.countDown();
-        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(49);
+        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(50);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='3' and success")).isEqualTo(1);
@@ -756,6 +785,7 @@ class FlywayMigrationIT {
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='37' and success")).isEqualTo(1);
         for (int version=38; version<=49; version++)
             assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='"+version+"' and success")).isEqualTo(1);
+        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='49.1' and success")).isEqualTo(1);
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.moviemux.ranking.adapter.repository.postgres;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.PrintStream;
+import java.math.BigDecimal;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -51,13 +52,13 @@ public final class LegacyCutoverCli {
         || !operatorRole.equals(target.get("actor")) || !operatorRole.equals(target.get("login")))
       throw new IllegalStateException("cutover.target_mismatch");
     var versions = jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class);
-    if (!versions.equals(java.util.stream.IntStream.rangeClosed(1,OfflineLegacyRankingMigration.REVIEWED_SCHEMA_VERSION).mapToObj(Integer::toString).toList())
+    if (!LegacyReviewedSchema.isCurrent(versions)
         || jdbc.queryForObject("select count(*) from flyway_schema_history where not success", Long.class) != 0)
       throw new IllegalStateException("cutover.schema_version_mismatch");
 
     if (action.equals("status")) {
       var phase = jdbc.queryForObject("select phase from legacy_board_cutover where singleton", String.class);
-      output.println(JSON.writeValueAsString(Map.of("phase", phase, "schemaVersion", OfflineLegacyRankingMigration.REVIEWED_SCHEMA_VERSION)));
+      output.println(JSON.writeValueAsString(Map.of("phase", phase, "schemaVersion", new BigDecimal(LegacyReviewedSchema.currentVersion()))));
       return;
     }
     if (!ACK.equals(env.get("MOVIEMUX_CUTOVER_MAINTENANCE_ACK")))

@@ -19,7 +19,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  * No source rows are updated, no effects emitted, and no scoring/null interpretation is invented.
  */
 public final class OfflineLegacyRankingMigration {
-  static final int REVIEWED_SCHEMA_VERSION = 49;
   private static final String KEY = "legacy-movies-v1";
   private static final List<String> TARGET_TABLES = List.of("ranking", "ranking_membership",
       "ranking_membership_grant", "ranking_author_identity", "ranking_movie_entry",
@@ -198,13 +197,11 @@ public final class OfflineLegacyRankingMigration {
 
   private LegacySource legacySource() {
     var versions = jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank", String.class);
-    int latest = versions.size();
-    if (latest < 8 || latest > REVIEWED_SCHEMA_VERSION || !versions.equals(java.util.stream.IntStream.rangeClosed(1, latest)
-        .mapToObj(Integer::toString).toList()))
+    if (!LegacyReviewedSchema.isSupportedHistory(versions))
       throw new IllegalStateException("migration.schema_version_mismatch");
     if (count("select count(*) from flyway_schema_history where not success") != 0)
       throw new IllegalStateException("migration.schema_history_failed");
-    boolean isolated = latest >= 12;
+    boolean isolated = versions.contains("12");
     // Preserve the original SQL column order and labels for the algorithm-1 fingerprint.
     // V19 adds instance registration and V20–V22 add empty contextual integration storage
     // and transactional refresh events; none change the source rows or reconciliation contract.
@@ -213,7 +210,7 @@ public final class OfflineLegacyRankingMigration {
         + "updated_at,url_image,user_id from movie" + (isolated ? " where legacy_eligible" : "");
     String ratings = "select n.created_at,n.note,n.updated_at,n.movie_id,n.user_id from movie_note n"
         + (isolated ? " join movie m on m.id=n.movie_id and m.legacy_eligible" : "");
-    return new LegacySource(movies, ratings, latest >= 14, latest >= 17);
+    return new LegacySource(movies, ratings, versions.contains("14"), versions.contains("17"));
   }
 
   private record LegacySource(String movies, String ratings, boolean repeatedRoundPolicy, boolean interlocked) {}

@@ -31,7 +31,7 @@ class MovieMuxApplicationIT {
 
     @Test
     void migrationCompletesBeforeJpaValidationAndApplicationBecomesUsable() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("49");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("49.1");
         assertThat(entityManagerFactory.isOpen()).isTrue();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='1' and success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='2' and success", Integer.class)).isEqualTo(1);
@@ -59,6 +59,8 @@ class MovieMuxApplicationIT {
             assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version=? and success",
                 Integer.class,Integer.toString(version))).as("migration version %s",version).isEqualTo(1);
 
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='49.1' and success",
+                Integer.class)).isEqualTo(1);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("scheduling.enabled")).isEqualTo("false");
         assertThat(environment.getProperty("send.mail")).isEqualTo("false");
