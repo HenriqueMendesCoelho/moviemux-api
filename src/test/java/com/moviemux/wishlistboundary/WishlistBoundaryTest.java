@@ -177,7 +177,7 @@ class WishlistBoundaryTest {
     IllegalStateException unavailable = new IllegalStateException("synthetic catalog failure");
     when(catalog.movieSummary(99L)).thenThrow(unavailable);
     AddWishlistMovieUseCase useCase =
-        new AddWishlistMovieUseCase(wishlists, movies, memberships, catalog);
+        new AddWishlistMovieUseCase(wishlists, movies, memberships, catalog, mock(com.moviemux.progression.domain.repository.ProgressionEarning.class));
     assertThatThrownBy(() -> useCase.execute(new AddWishlistMovieCommand(id, owner, 99L)))
         .isSameAs(unavailable);
     verifyNoInteractions(memberships);

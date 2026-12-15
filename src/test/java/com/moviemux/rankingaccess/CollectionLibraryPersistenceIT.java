@@ -193,7 +193,7 @@ class CollectionLibraryPersistenceIT {
       assertThat(detail.genres()).hasSize(1);
       var writer = new com.moviemux.rankingcontent.adapter.repository.postgres.WriteOwnRoundRatingPostgresAdapter(
           new NamedParameterJdbcTemplate(ds),new com.moviemux.ranking.adapter.repository.postgres.RankingAuthorIdentityPostgresAdapter(new NamedParameterJdbcTemplate(ds))::getOrCreate,
-          new com.moviemux.progression.adapter.repository.postgres.AccountProgressionPostgresAdapter(new NamedParameterJdbcTemplate(ds)),
+          new com.moviemux.progression.adapter.repository.postgres.AccountProgressionPostgresAdapter(new NamedParameterJdbcTemplate(ds), new com.moviemux.progression.domain.model.NavigationXpPolicy(100,java.math.BigDecimal.ONE), now -> 1),
           org.mockito.Mockito.mock(com.moviemux.rankingcontent.adapter.realtime.CollectionRealtimeInvalidations.class));
       var serviceWriter=new com.moviemux.rankingcontent.domain.usecase.impl.WriteOwnRoundRatingUseCaseImpl(writer);
       var removed=tx.execute(st->serviceWriter.remove(actor,ranking,revealed));

@@ -46,9 +46,9 @@ class WishlistBehaviorTest {
     update =
         new WishlistUpdateOperations(
             new UpdateWishlistUseCase(
-                repository, movieWishlistRepository, moviesWishlistsRepository, kitRepository),
+                repository, movieWishlistRepository, moviesWishlistsRepository, kitRepository, org.mockito.Mockito.mock(com.moviemux.progression.domain.repository.ProgressionEarning.class)),
             new AddWishlistMovieUseCase(
-                repository, movieWishlistRepository, moviesWishlistsRepository, kitRepository));
+                repository, movieWishlistRepository, moviesWishlistsRepository, kitRepository, org.mockito.Mockito.mock(com.moviemux.progression.domain.repository.ProgressionEarning.class)));
   }
 
   private Wishlist wishlist(int size) {

@@ -65,8 +65,8 @@ class FlywayMigrationIT {
     @Test
     void emptyDatabaseMigratesBeforeJpaValidationAndRestartDoesNotReapply() throws Exception {
         Flyway flyway = latestFlyway();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(51);
-        assertThat(count("select count(*) from information_schema.tables where table_schema='" + schema + "'" )).isEqualTo(74);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(54);
+        assertThat(count("select count(*) from information_schema.tables where table_schema='" + schema + "'" )).isEqualTo(75);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='3' and success")).isEqualTo(1);
@@ -133,13 +133,13 @@ class FlywayMigrationIT {
                     .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("progression_account_navigation_units_check");
 
             Flyway upgraded = latestFlyway();
-            assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(1);
-            assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("49.1");
+            assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(5);
+            assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("53");
             assertThat(count("select count(*) from " + schema + ".progression_account where account_id='"+account
                     +"' and xp_units=16200 and navigation_day=date '2026-01-02' and navigation_units=499 and acknowledged_level_badge=10"))
                     .isEqualTo(1);
-            assertThat(st.executeUpdate("update progression_account set navigation_units=1000")).isEqualTo(1);
-            assertThatThrownBy(() -> st.executeUpdate("update progression_account set navigation_units=1001"))
+            assertThat(st.executeUpdate("update progression_account set navigation_units=100000")).isEqualTo(1);
+            assertThatThrownBy(() -> st.executeUpdate("update progression_account set navigation_units=100001"))
                     .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("progression_account_navigation_units_check");
             assertThat(upgraded.migrate().migrationsExecuted).isZero();
         }
@@ -155,7 +155,7 @@ class FlywayMigrationIT {
             st.execute("create schema " + absentSchema);
             try {
                 var absent = configuration().schemas(absentSchema).defaultSchema(absentSchema).load();
-                assertThat(absent.migrate().migrationsExecuted).isEqualTo(51);
+                assertThat(absent.migrate().migrationsExecuted).isEqualTo(54);
                 assertThat(count("select count(*) from pg_roles where rolname='moviemux_runtime'")).isZero();
                 assertThat(absent.migrate().migrationsExecuted).isZero();
             } finally {
@@ -168,7 +168,7 @@ class FlywayMigrationIT {
             st.execute("create role moviemux_runtime login password 'synthetic-migration-fixture'");
             try {
                 st.execute("grant usage on schema " + schema + " to moviemux_runtime");
-                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(28);
+                assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(32);
                 assertThat(latestFlyway().migrate().migrationsExecuted).isZero();
 
                 // Real login, not SET ROLE or a privileged datasource.

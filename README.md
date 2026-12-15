@@ -985,7 +985,9 @@ on the three new catalog tables to `moviemux_runtime`; no historical movie
 rows or existing migration files are changed.
 
 ### Account progression
-The authenticated `GET /api/monolith/progression/me` returns account XP and level. Qualifying first direct movie rating earns 10 XP, first movie inclusion earns 3 XP; an episode's first independent rating earns 3 XP once the TV rating feature is enabled. Existing history reserves retained claims without awarding XP. Semantic `POST /api/monolith/progression/me/navigation` accepts only validated route actions (up to 10 XP per qualifying action, 60 seconds per action/item, maximum 100 XP per UTC day for navigation alone); no generic XP grant, edit or backfill. XP uses integer tenths and an aggregate private projection. Review migrations V30 and V49.1 before deployment. V49.1 leaves all existing XP, level thresholds, and claims unchanged.
+The authenticated progression endpoints show and update the caller’s account XP through eligible activity only. Reviews, written film ratings, collection additions and first watchlist additions use the server’s earning rules. Historical claims are reserved without granting XP retroactively.
+
+Operators may tune navigation XP using `MOVIEMUX_NAVIGATION_XP_DAILY_CAP` and `MOVIEMUX_NAVIGATION_XP_MULTIPLIER`. Use the same settings on every API replica and restart the API after a change. The example configuration preserves existing navigation XP. Global administrators can schedule or cancel double-XP windows without affecting points users already earned. V51–V53 preserve account XP and the level curve.
 ### Private television collections and episode ratings (V31)
 TV mode uses independent `/tv/collections` routes and physically separate
 collections, memberships, series entries and episode ratings. Initial mode is

@@ -9,7 +9,7 @@ final class LegacyReviewedSchema {
   private static final int FIRST_SUPPORTED_COUNT = 8;
   private static final List<String> VERSIONS = Stream.concat(
       IntStream.rangeClosed(1, 49).mapToObj(Integer::toString),
-      Stream.of("49.1")).toList();
+      Stream.of("49.1","50","51","52","53")).toList();
 
   private LegacyReviewedSchema() {}
 

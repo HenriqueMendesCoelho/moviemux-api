@@ -10,6 +10,7 @@ import com.moviemux.progression.domain.model.SemanticNavigation;
 import com.moviemux.progression.domain.model.NavigationXpPolicy;
 import com.moviemux.progression.domain.repository.AccountProgression;
 import com.moviemux.progression.domain.repository.ProgressionEarning;
+import com.moviemux.progression.domain.repository.XpEventMultiplier;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.OffsetDateTime;
@@ -30,7 +31,15 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
   private static final LevelProgressCalculator CALCULATOR = new LevelProgressCalculator(new InitialXpPolicy());
   private final NamedParameterJdbcTemplate jdbc;
 
-  public AccountProgressionPostgresAdapter(NamedParameterJdbcTemplate jdbc) { this.jdbc = Objects.requireNonNull(jdbc); }
+  private final NavigationXpPolicy navigationPolicy;
+  private final XpEventMultiplier events;
+
+  public AccountProgressionPostgresAdapter(NamedParameterJdbcTemplate jdbc,
+      NavigationXpPolicy navigationPolicy, XpEventMultiplier events) {
+    this.jdbc = Objects.requireNonNull(jdbc);
+    this.navigationPolicy = Objects.requireNonNull(navigationPolicy);
+    this.events = Objects.requireNonNull(events);
+  }
 
   @Override @Transactional(readOnly=true)
   public LevelProgress get(UUID accountId) {
@@ -41,16 +50,34 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
   }
 
   @Override @Transactional(propagation=Propagation.MANDATORY)
-  public void movieRated(UUID accountId, UUID itemId) { claim(accountId,"MOVIE_RATING",itemId,InitialXpPolicy.MOVIE_RATING_UNITS); }
+  public void movieRated(UUID accountId, UUID itemId, boolean writtenComment) {
+    int multiplier = eventMultiplier();
+    claim(accountId,"MOVIE_RATING",itemId,InitialXpPolicy.MOVIE_RATING_UNITS * multiplier);
+    if (writtenComment) claim(accountId,"MOVIE_COMMENT",itemId,50 * multiplier);
+  }
 
   @Override @Transactional(propagation=Propagation.MANDATORY)
-  public void movieIncluded(UUID accountId, UUID itemId) { claim(accountId,"MOVIE_INCLUSION",itemId,InitialXpPolicy.MOVIE_INCLUSION_UNITS); }
+  public void movieCommented(UUID accountId, UUID itemId) {
+    claim(accountId,"MOVIE_COMMENT",itemId,50 * eventMultiplier());
+  }
+
+  @Override @Transactional(propagation=Propagation.MANDATORY)
+  public void watchlistMovieAdded(UUID accountId, long tmdbId) {
+    if (tmdbId > 0) claim(accountId,"WATCHLIST_ADDITION",new UUID(0,tmdbId),30 * eventMultiplier());
+  }
+
+  private int eventMultiplier() {
+    return events.multiplierAt(jdbc.queryForObject("select transaction_timestamp()",Map.of(),OffsetDateTime.class));
+  }
+
+  @Override @Transactional(propagation=Propagation.MANDATORY)
+  public void movieIncluded(UUID accountId, UUID itemId) { claim(accountId,"MOVIE_INCLUSION",itemId,InitialXpPolicy.MOVIE_INCLUSION_UNITS * eventMultiplier()); }
 
   @Override @Transactional(propagation=Propagation.MANDATORY)
   public void copiedMovieRating(UUID accountId, UUID itemId) { claim(accountId,"MOVIE_RATING",itemId,0); }
 
   @Override @Transactional(propagation=Propagation.MANDATORY)
-  public void episodeRated(UUID accountId, UUID itemId) { claim(accountId,"EPISODE_RATING",itemId,InitialXpPolicy.EPISODE_RATING_UNITS); }
+  public void episodeRated(UUID accountId, UUID itemId) { claim(accountId,"EPISODE_RATING",itemId,InitialXpPolicy.EPISODE_RATING_UNITS * eventMultiplier()); }
 
   private void claim(UUID accountId,String kind,UUID itemId,int units) {
     Objects.requireNonNull(itemId);
@@ -59,7 +86,7 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
     if(jdbc.update("""
         insert into progression_claim(account_id,event_kind,item_id,units,policy_version)
         values(:account,:kind,:item,:units,:policy) on conflict do nothing
-        """,Map.of("account",accountId,"kind",kind,"item",itemId,"units",units,"policy",InitialXpPolicy.VERSION))==1 && units>0) {
+        """,Map.of("account",accountId,"kind",kind,"item",itemId,"units",units,"policy","xp-v2"))==1 && units>0) {
       jdbc.update("update progression_account set xp_units=xp_units+:units where account_id=:account",
           Map.of("units",units,"account",accountId));
     }
@@ -75,7 +102,7 @@ public class AccountProgressionPostgresAdapter implements AccountProgression, Pr
     OffsetDateTime now=jdbc.queryForObject("select clock_timestamp()",Map.of(),OffsetDateTime.class);
     LocalDate day=now.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
     int used=day.equals(state.day())?state.units():0;
-    int award=NavigationXpPolicy.award(used);
+    int award=navigationPolicy.awardForEvent(used,events.multiplierAt(now));
     if(award==0) return snapshot(accountId);
     // Resolve canonical movie instead of trusting collection entry IDs as distinct content.
     UUID item=navigation.collectionId()==null?GLOBAL_ITEM:navigation.collectionId();

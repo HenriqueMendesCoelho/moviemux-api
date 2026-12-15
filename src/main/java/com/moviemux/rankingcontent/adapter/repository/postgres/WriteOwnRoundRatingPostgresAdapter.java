@@ -9,6 +9,7 @@ import com.moviemux.rankingcontent.domain.model.OwnRatingRecovery;
 import java.time.OffsetDateTime;
 import com.moviemux.rankingcontent.domain.port.WriteOwnRoundRating;
 import java.util.HashMap;
+import java.util.Map;
 import com.moviemux.rankingcontent.domain.model.RatingComment;
 import java.util.Objects;
 import java.util.UUID;
@@ -162,12 +163,7 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           values(:ranking,:round,:author,:score,:comment,clock_timestamp()) on conflict do nothing
           """, params);
       if (inserted != 1) throw new DuplicateOwnRoundRatingException();
-      UUID movieId=jdbc.queryForObject("""
-          select e.movie_id from ranking_movie_round r join ranking_movie_entry e
-            on e.ranking_id=r.ranking_id and e.entry_id=r.entry_id
-          where r.ranking_id=:ranking and r.round_id=:round
-          """,params,UUID.class);
-      xp.movieRated(actorUserId,movieId);
+      xp.movieRated(actorUserId,canonicalMovie(params),comment.value()!=null);
       realtime.participation(rankingId,roundId);
     } else {
       // Same-value retries do not alter updated_at. Historical null/outliers are only changed
@@ -185,9 +181,18 @@ public class WriteOwnRoundRatingPostgresAdapter implements WriteOwnRoundRating {
           where ranking_id=:ranking and round_id=:round and author_id=:author returning comment
           """, params,(row,n)->new OwnRoundRating(roundId,score,row.getString("comment")));
       if (updated.size()!=1) throw new RankingEntriesDeniedException();
+      if (comment.supplied() && comment.value()!=null) xp.movieCommented(actorUserId,canonicalMovie(params));
       if(changed)realtime.visible(rankingId);
       return updated.getFirst();
     }
     return new OwnRoundRating(roundId, score,comment.value());
+  }
+
+  private UUID canonicalMovie(Map<String,Object> params) {
+    return jdbc.queryForObject("""
+        select e.movie_id from ranking_movie_round r join ranking_movie_entry e
+          on e.ranking_id=r.ranking_id and e.entry_id=r.entry_id
+        where r.ranking_id=:ranking and r.round_id=:round
+        """,params,UUID.class);
   }
 }

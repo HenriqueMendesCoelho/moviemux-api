@@ -1,6 +1,7 @@
 package com.moviemux.wishlist.domain.usecase;
 
 import com.moviemux.kronusintegrationtool.domain.model.MovieSummary;
+import com.moviemux.progression.domain.repository.ProgressionEarning;
 import com.moviemux.kronusintegrationtool.domain.repository.KronusCatalogRepository;
 import com.moviemux.wishlist.domain.command.AddWishlistMovieCommand;
 import com.moviemux.wishlist.domain.exception.WishlistMovieAlreadyExistsException;
@@ -38,6 +39,8 @@ public class AddWishlistMovieUseCase {
 
   private final KronusCatalogRepository kitRepository;
 
+  private final ProgressionEarning progression;
+
   public Wishlist execute(AddWishlistMovieCommand command)
       throws WishlistNotFoundException, WishlistMovieAlreadyExistsException {
     UUID wishlistId = command.wishlistId();
@@ -65,7 +68,9 @@ public class AddWishlistMovieUseCase {
       List<MoviesWishlists> list =
           moviesWishlistsRepository.saveAll(setOrder(moviesWishlistsUpdated));
       userWishlistToUpdate.setMoviesWishlists(list);
-      return repository.save(userWishlistToUpdate);
+      var saved = repository.save(userWishlistToUpdate);
+      if (!movies.isEmpty()) progression.watchlistMovieAdded(userId,tmdbId);
+      return saved;
     } catch (WishlistPersistenceConflict e) {
       log.error("Error to add movie to wishlist: ", e);
       throw new WishlistMovieAlreadyExistsException(userWishlistToUpdate.getName());

@@ -16,10 +16,10 @@ class LegacyReviewedSchemaTest {
       assertThat(LegacyReviewedSchema.isSupportedHistory(history.subList(0, size))).isTrue();
     }
     assertThat(LegacyReviewedSchema.isCurrent(history)).isFalse();
-    history.add("49.1");
+    history.addAll(java.util.List.of("49.1","50","51","52","53"));
     assertThat(LegacyReviewedSchema.isCurrent(history)).isTrue();
     assertThat(LegacyReviewedSchema.isSupportedHistory(history)).isTrue();
-    history.add("50");
+    history.add("54");
     assertThat(LegacyReviewedSchema.isSupportedHistory(history)).isFalse();
     history.removeLast();
     Collections.swap(history, 10, 11);
