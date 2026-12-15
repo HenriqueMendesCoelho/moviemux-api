@@ -68,9 +68,9 @@ class MiniProfilePostgresIT {
     var mapper=new ObjectMapper().setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL).setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
     var controller=new MiniProfileController(store);
     var principal=new User("fixture","fixture",List.of());
-    var response=controller.get(collection,entry,round,reference,viewer,principal);
+    var response=controller.get(collection,entry,round,reference,viewer,principal,false);
     check(response.getStatusCode().value()==200 && "no-store".equals(response.getHeaders().getCacheControl()),"private response");
-    check(controller.get(collection,entry,round,reference,stranger,principal).getStatusCode().value()==404,"outsider HTTP contract");
+    check(controller.get(collection,entry,round,reference,stranger,principal,false).getStatusCode().value()==404,"outsider HTTP contract");
     JsonNode wire=mapper.valueToTree(response.getBody());
     check(wire.has("avatar_url") && wire.path("avatar_url").isNull()
         && wire.path("progression_badge").path("highest_level_badge").isNull(),"explicit nullable wire fields");
@@ -79,7 +79,22 @@ class MiniProfilePostgresIT {
     check(store.movieReview(stranger,collection,entry,round,reference).isEmpty(),"outsider rejected");
     check(store.movieReview(viewer,collection,entry,round,author).isEmpty(),"raw account ID rejected");
     check(store.movieReview(viewer,collection,entry,UUID.randomUUID(),reference).isEmpty(),"other round rejected");
-    db.update("update user_wishlist set shareable=false where id=?",publicList);
+    UUID followedList=UUID.randomUUID(), otherPublicList=UUID.randomUUID();
+    db.update("insert into user_wishlist(id,user_id,name,created_at,shareable) values(?,?,'Viewer list',now(),true),(?,?,'Another public list',now(),true)",
+        followedList,viewer,otherPublicList,author);
+    db.update("insert into user_wishlist_follow(wishlist_id,follower_id,muted) values(?,?,false),(?,?,false),(?,?,true)",
+        followedList,author,publicList,stranger,otherPublicList,stranger);
+    var followerResponse=controller.watchlistFollower(followedList,author,viewer,principal,true);
+    check(followerResponse.getStatusCode().value()==200, "list owner reads active follower profile");
+    JsonNode counted=mapper.valueToTree(followerResponse.getBody());
+    check(counted.size()==8 && counted.path("watchlist_follower_count").asLong()==1, "deduplicates across public lists including muted");
+    check(store.watchlistFollower(stranger,followedList,author,true).isEmpty(), "not list owner");
+    check(store.watchlistFollower(viewer,followedList,stranger,true).isEmpty(), "not a follower of this list");
+    db.update("delete from user_wishlist_follow where wishlist_id=? and follower_id=?",followedList,author);
+    check(store.watchlistFollower(viewer,followedList,author,true).isEmpty(), "unfollowing revokes profile");
+    db.update("update user_wishlist set shareable=false where id in (?,?)",publicList,otherPublicList);
+    check(store.movieReview(viewer,collection,entry,round,reference,true).orElseThrow().watchlistFollowerCount()==0,
+        "private lists do not count");
     check(store.movieReview(viewer,collection,entry,round,reference).orElseThrow().publicWatchlists().isEmpty(),"revoking public list");
     UUID pair=UUID.randomUUID(), rec=UUID.randomUUID();
     UUID low=viewer.toString().compareTo(author.toString())<0 ? viewer : author;

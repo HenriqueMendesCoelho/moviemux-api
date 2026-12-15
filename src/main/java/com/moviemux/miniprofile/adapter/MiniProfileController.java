@@ -12,16 +12,18 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @RestController
 public class MiniProfileController {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Response(String displayName, String avatarUrl, String memberSince, long level,
-      int progress, Badge progressionBadge, List<MiniProfile.PublicWatchlist> publicWatchlists) {
+      int progress, Badge progressionBadge, List<MiniProfile.PublicWatchlist> publicWatchlists,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Long watchlistFollowerCount) {
     static Response from(MiniProfile profile) {
       return new Response(profile.displayName(), profile.avatarUrl(), profile.memberSince(), profile.level(),
           profile.progress(), new Badge(profile.progressionBadge().highestLevelBadge(),
-              profile.progressionBadge().legacyBadge()), profile.publicWatchlists());
+              profile.progressionBadge().legacyBadge()), profile.publicWatchlists(), profile.watchlistFollowerCount());
     }
   }
 
@@ -37,25 +39,37 @@ public class MiniProfileController {
   public ResponseEntity<Response> get(
       @PathVariable UUID collection, @PathVariable UUID entry, @PathVariable UUID round,
       @PathVariable UUID reference, @AuthenticationPrincipal(expression = "userid") UUID viewer,
-      @AuthenticationPrincipal UserDetails principal) {
+      @AuthenticationPrincipal UserDetails principal,
+      @RequestHeader(name = "X-MovieMux-Profile-Follower-Count", defaultValue = "false") boolean includeFollowers) {
     if (!active(viewer, principal)) return notFound();
-    return respond(profiles.movieReview(viewer, collection, entry, round, reference));
+    return respond(profiles.movieReview(viewer, collection, entry, round, reference, includeFollowers));
   }
 
   @GetMapping("/mini-profiles/friend/{reference}")
   public ResponseEntity<Response> friend(@PathVariable UUID reference,
       @AuthenticationPrincipal(expression = "userid") UUID viewer,
-      @AuthenticationPrincipal UserDetails principal) {
+      @AuthenticationPrincipal UserDetails principal,
+      @RequestHeader(name = "X-MovieMux-Profile-Follower-Count", defaultValue = "false") boolean includeFollowers) {
     if (!active(viewer, principal)) return notFound();
-    return respond(profiles.friend(viewer, reference));
+    return respond(profiles.friend(viewer, reference, includeFollowers));
   }
 
   @GetMapping("/mini-profiles/recommendation/{reference}")
   public ResponseEntity<Response> recommendation(@PathVariable UUID reference,
       @AuthenticationPrincipal(expression = "userid") UUID viewer,
-      @AuthenticationPrincipal UserDetails principal) {
+      @AuthenticationPrincipal UserDetails principal,
+      @RequestHeader(name = "X-MovieMux-Profile-Follower-Count", defaultValue = "false") boolean includeFollowers) {
     if (!active(viewer, principal)) return notFound();
-    return respond(profiles.recommendation(viewer, reference));
+    return respond(profiles.recommendation(viewer, reference, includeFollowers));
+  }
+
+  @GetMapping("/mini-profiles/watchlist-follower/{list}/{reference}")
+  public ResponseEntity<Response> watchlistFollower(@PathVariable UUID list, @PathVariable UUID reference,
+      @AuthenticationPrincipal(expression = "userid") UUID viewer,
+      @AuthenticationPrincipal UserDetails principal,
+      @RequestHeader(name = "X-MovieMux-Profile-Follower-Count", defaultValue = "false") boolean includeFollowers) {
+    if (!active(viewer, principal)) return notFound();
+    return respond(profiles.watchlistFollower(viewer, list, reference, includeFollowers));
   }
 
   private static boolean active(UUID viewer, UserDetails principal) {

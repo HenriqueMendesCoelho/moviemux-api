@@ -54,6 +54,12 @@ public class MiniProfilePostgres {
       from recommendation_message m
       where m.id=:reference and :viewer in (m.sender_id,m.recipient_id)
       """;
+  private static final String WATCHLIST_FOLLOWER = """
+      select f.follower_id user_id
+      from user_wishlist w join user_wishlist_follow f on f.wishlist_id=w.id
+      where w.id=:list and w.user_id=:viewer and w.shareable
+        and f.follower_id=:reference and f.follower_id<>:viewer
+      """;
   // The resolved user ID is internal. All callers use static, context-specific queries.
   private static final String PROJECTION = """
       , visible as (
@@ -75,6 +81,13 @@ public class MiniProfilePostgres {
             and (blocked.low_blocked or blocked.high_blocked))
       )
       select visible.name, visible.created_at, visible.xp_units, visible.legacy, visible.avatar_version,
+             case when :includeFollowers then (
+               select count(distinct f.follower_id)
+               from user_wishlist w join user_wishlist_follow f on f.wishlist_id=w.id
+               join user_statistics active_follower on active_follower.user_id=f.follower_id
+                 and active_follower.consecutive_failed_login_attempts<10
+               where w.user_id=visible.id and w.shareable and f.follower_id<>visible.id
+             ) end watchlist_follower_count,
              public_list.id list_id, public_list.name list_name
       from visible
       left join lateral (
@@ -95,21 +108,42 @@ public class MiniProfilePostgres {
 
   @Transactional(readOnly = true)
   public Optional<MiniProfile> movieReview(UUID viewer, UUID collection, UUID entry, UUID round, UUID reference) {
+    return movieReview(viewer, collection, entry, round, reference, false);
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<MiniProfile> movieReview(UUID viewer, UUID collection, UUID entry, UUID round, UUID reference, boolean includeFollowers) {
     return read(MOVIE_REVIEW, Map.of("viewer",viewer,"collection",collection,"entry",entry,
-        "round",round,"reference",reference));
+        "round",round,"reference",reference,"includeFollowers",includeFollowers));
   }
 
   @Transactional(readOnly = true)
   public Optional<MiniProfile> friend(UUID viewer, UUID reference) {
-    return read(FRIEND, Map.of("viewer", viewer, "reference", reference));
+    return friend(viewer, reference, false);
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<MiniProfile> friend(UUID viewer, UUID reference, boolean includeFollowers) {
+    return read(FRIEND, Map.of("viewer", viewer, "reference", reference, "includeFollowers", includeFollowers));
   }
 
   @Transactional(readOnly = true)
   public Optional<MiniProfile> recommendation(UUID viewer, UUID reference) {
-    return read(RECOMMENDATION, Map.of("viewer", viewer, "reference", reference));
+    return recommendation(viewer, reference, false);
   }
 
-  private Optional<MiniProfile> read(String selector, Map<String, UUID> parameters) {
+  @Transactional(readOnly = true)
+  public Optional<MiniProfile> recommendation(UUID viewer, UUID reference, boolean includeFollowers) {
+    return read(RECOMMENDATION, Map.of("viewer", viewer, "reference", reference, "includeFollowers", includeFollowers));
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<MiniProfile> watchlistFollower(UUID viewer, UUID list, UUID reference, boolean includeFollowers) {
+    return read(WATCHLIST_FOLLOWER, Map.of("viewer", viewer, "list", list, "reference", reference,
+        "includeFollowers", includeFollowers));
+  }
+
+  private Optional<MiniProfile> read(String selector, Map<String, ?> parameters) {
     return jdbc.query("with eligible as (" + selector + ")" + PROJECTION, parameters, rs -> {
       if (!rs.next()) return Optional.empty();
       String name = rs.getString("name").strip();
@@ -121,13 +155,14 @@ public class MiniProfilePostgres {
       if (badge == null) return Optional.empty();
       String avatar = avatars.enabled() ? AvatarPath.of(rs.getObject("avatar_version",UUID.class),name) : null;
       var since = YearMonth.from(rs.getObject("created_at",OffsetDateTime.class).withOffsetSameInstant(ZoneOffset.UTC));
+      Long followerCount = rs.getObject("watchlist_follower_count", Long.class);
       var lists = new ArrayList<MiniProfile.PublicWatchlist>();
       do {
         UUID id = rs.getObject("list_id",UUID.class);
         if (id != null) lists.add(new MiniProfile.PublicWatchlist(id,rs.getString("list_name")));
       } while (rs.next());
       return Optional.of(new MiniProfile(name, avatar, since.toString(), progress.level(), percentage,
-          badge, java.util.List.copyOf(lists)));
+          badge, java.util.List.copyOf(lists), followerCount));
     });
   }
 }

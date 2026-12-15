@@ -7,6 +7,6 @@ import java.util.UUID;
 public record MiniProfile(
     String displayName, String avatarUrl, String memberSince,
     long level, int progress, DisplayProgressionBadge progressionBadge,
-    List<PublicWatchlist> publicWatchlists) {
+    List<PublicWatchlist> publicWatchlists, Long watchlistFollowerCount) {
   public record PublicWatchlist(UUID id, String name) {}
 }
