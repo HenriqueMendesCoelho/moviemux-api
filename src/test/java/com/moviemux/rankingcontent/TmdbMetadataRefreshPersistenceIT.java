@@ -47,20 +47,20 @@ class TmdbMetadataRefreshPersistenceIT {
       var store=new TmdbMetadataRefreshPostgresAdapter(new NamedParameterJdbcTemplate(ds));
       var claim=tx.execute(status->store.claim(24)).orElseThrow();
       assertThat(claim.movieId()).isEqualTo(first);
-      assertThat(tx.execute(status->store.claim(24))).isEmpty();
+      assertThat(tx.<java.util.Optional<TmdbMetadataRefreshPostgresAdapter.Claim>>execute(status->store.claim(24))).isEmpty();
       var fresh=candidate(101L,"Novo","New");
-      assertThat(tx.execute(status->store.succeed(claim,fresh,60))).isTrue();
+      assertThat(tx.<Boolean>execute(status->store.succeed(claim,fresh,60))).isTrue();
       assertThat(jdbc.queryForObject("select description from movie where id=?",String.class,first)).isEqualTo("Novo");
       assertThat(jdbc.queryForObject("select description_en from movie where id=?",String.class,first)).isEqualTo("New");
       assertThat(jdbc.queryForObject("select url_image from movie where id=?",String.class,first))
           .isEqualTo("https://image.tmdb.org/t/p/original/new.jpg");
       assertThat(jdbc.queryForObject("select metadata_manual_override from movie where id=?",Boolean.class,first)).isFalse();
       assertThat(jdbc.queryForObject("select metadata_next_refresh_at > now()+interval '59 days' from movie where id=?",Boolean.class,first)).isTrue();
-      assertThat(tx.execute(status->store.claim(24))).isEmpty(); // two-minute global pace survives release.
+      assertThat(tx.<java.util.Optional<TmdbMetadataRefreshPostgresAdapter.Claim>>execute(status->store.claim(24))).isEmpty(); // two-minute global pace survives release.
       openBudget(jdbc);
       var second=tx.execute(status->store.claim(24)).orElseThrow();
       assertThat(second.movieId()).isEqualTo(edited);
-      assertThat(tx.execute(status->store.succeed(second,candidate(102L,"Not allowed","English"),60))).isTrue();
+      assertThat(tx.<Boolean>execute(status->store.succeed(second,candidate(102L,"Not allowed","English"),60))).isTrue();
       assertThat(jdbc.queryForObject("select description from movie where id=?",String.class,edited)).isEqualTo("Antigo");
       assertThat(jdbc.queryForObject("select description_en from movie where id=?",String.class,edited)).isEqualTo("English");
       assertThat(jdbc.queryForObject("select url_image from movie where id=?",String.class,edited)).isEqualTo("/manual.jpg");
@@ -69,7 +69,7 @@ class TmdbMetadataRefreshPersistenceIT {
       assertThat(third.movieId()).isEqualTo(pending);
       // A concurrent administrative edit after the claim wins over fetched metadata.
       jdbc.update("update movie set description='Editado agora' where id=?",pending);
-      assertThat(tx.execute(status->store.succeed(third,candidate(103L,"Not allowed","English"),60))).isTrue();
+      assertThat(tx.<Boolean>execute(status->store.succeed(third,candidate(103L,"Not allowed","English"),60))).isTrue();
       assertThat(jdbc.queryForObject("select description from movie where id=?",String.class,pending)).isEqualTo("Editado agora");
       assertThat(jdbc.queryForObject("select url_image from movie where id=?",String.class,pending)).isEqualTo("https://custom.invalid/custom.jpg");
       assertThat(jdbc.queryForObject("select description_en from movie where id=?",String.class,manual)).isNull();
@@ -79,10 +79,10 @@ class TmdbMetadataRefreshPersistenceIT {
       var fourth=tx.execute(status->store.claim(24)).orElseThrow();
       tx.executeWithoutResult(status->store.fail(fourth,7200,7200));
       assertThat(jdbc.queryForObject("select next_attempt_at>now()+interval '119 minutes' from movie_metadata_refresh_budget",Boolean.class)).isTrue();
-      assertThat(tx.execute(status->store.claim(24))).isEmpty();
+      assertThat(tx.<java.util.Optional<TmdbMetadataRefreshPostgresAdapter.Claim>>execute(status->store.claim(24))).isEmpty();
       openBudget(jdbc);
       jdbc.update("update movie_metadata_refresh_budget set attempts=24");
-      assertThat(tx.execute(status->store.claim(100))).isEmpty();
+      assertThat(tx.<java.util.Optional<TmdbMetadataRefreshPostgresAdapter.Claim>>execute(status->store.claim(100))).isEmpty();
       jdbc.update("update movie_metadata_refresh_budget set budget_day=budget_day-1");
       jdbc.update("update movie set metadata_next_refresh_at=null where id=?",first);
       var afterRestart=new TmdbMetadataRefreshPostgresAdapter(new NamedParameterJdbcTemplate(ds));
@@ -90,7 +90,7 @@ class TmdbMetadataRefreshPersistenceIT {
       assertThat(jdbc.queryForObject("select attempts from movie_metadata_refresh_budget",Integer.class)).isEqualTo(1);
       // Lease expiry prevents an old provider response from applying to a later claim.
       jdbc.update("update movie_metadata_refresh_budget set lease_until=now()-interval '1 second'");
-      assertThat(tx.execute(status->store.succeed(newDay,candidate(101L,"Stale","Stale"),60))).isFalse();
+      assertThat(tx.<Boolean>execute(status->store.succeed(newDay,candidate(101L,"Stale","Stale"),60))).isFalse();
       assertThat(jdbc.queryForObject("select description from movie where id=?",String.class,first)).isEqualTo("Novo");
     } finally {
       try(var connection=DriverManager.getConnection(url,user,password)) {
