@@ -239,6 +239,7 @@ class FlywayMigrationIT {
                     }
                     for (var entry : Map.of("progression_account",List.of("SELECT","INSERT","UPDATE"),
                             "progression_claim",List.of("SELECT","INSERT"),
+                            "progression_xp_event",List.of("SELECT","INSERT","UPDATE"),
                             "progression_navigation_recent",List.of("SELECT","INSERT","UPDATE","DELETE"),
                             "progression_legacy_badge",List.of("SELECT","INSERT","UPDATE"),
                             "progression_legacy_badge_audit",List.of("SELECT","INSERT"),
@@ -494,7 +495,7 @@ class FlywayMigrationIT {
           st.execute("insert into ranking_membership_grant(ranking_id,user_id,capability) values ('"+rank+"','"+full+"','"+grant+"')");
         c.commit();c.setAutoCommit(true);
       }
-      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(25);
+      assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(29);
       String grants=schema+".ranking_membership_grant";
       assertThat(count("select count(*) from "+grants+" where capability like 'REVEAL_%'")).isEqualTo(3);
       assertThat(count("select count(*) from "+grants+" where user_id='"+contributor+"' and capability='REVEAL_OWN_ENTRY'")).isEqualTo(1);
@@ -588,7 +589,7 @@ class FlywayMigrationIT {
         assertThat(historicalFlyway().migrate().migrationsExecuted).isZero();
         assertThat(catalog()).isEqualTo(before);
         assertThatThrownBy(this::validateJpa).hasMessageContaining("description_en");
-        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(49);
+        assertThat(latestFlyway().migrate().migrationsExecuted).isEqualTo(53);
         validateJpa();
         var upgraded = catalog();
 
@@ -673,7 +674,7 @@ class FlywayMigrationIT {
         Files.writeString(v1, migration.replace("varchar(100)", "varchar(101)"));
         Flyway changed = configuration().locations("filesystem:" + changedMigrations).load();
         assertThatThrownBy(changed::migrate).isInstanceOf(FlywayException.class).hasMessageContaining("checksum mismatch");
-        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where success")).isEqualTo(50);
+        assertThat(count("select count(*) from " + schema + ".flyway_schema_history where success")).isEqualTo(54);
     }
 
     @Test
@@ -745,7 +746,7 @@ class FlywayMigrationIT {
         var first = CompletableFuture.supplyAsync(() -> migrateAfter(start));
         var second = CompletableFuture.supplyAsync(() -> migrateAfter(start));
         start.countDown();
-        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(50);
+        assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(54);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='1' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='2' and success")).isEqualTo(1);
         assertThat(count("select count(*) from " + schema + ".flyway_schema_history where version='3' and success")).isEqualTo(1);

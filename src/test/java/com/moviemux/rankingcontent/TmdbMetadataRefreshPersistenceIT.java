@@ -27,7 +27,7 @@ class TmdbMetadataRefreshPersistenceIT {
     }
     try {
       Flyway.configure().dataSource(url,user,password).schemas(schema).defaultSchema(schema)
-          .createSchemas(false).target("49").load().migrate();
+          .createSchemas(false).target("49.1").load().migrate();
       var ds=new DriverManagerDataSource(url,user,password) {
         @Override public Connection getConnection() throws java.sql.SQLException {
           var connection=super.getConnection(); connection.setSchema(schema); return connection;
@@ -41,7 +41,7 @@ class TmdbMetadataRefreshPersistenceIT {
       insert(jdbc,manual,null,"/local.jpg",false);
       insert(jdbc,pending,103L,"https://custom.invalid/custom.jpg",false);
       assertThat(Flyway.configure().dataSource(url,user,password).schemas(schema).defaultSchema(schema)
-          .createSchemas(false).load().migrate().migrationsExecuted).isEqualTo(1);
+          .createSchemas(false).load().migrate().migrationsExecuted).isEqualTo(4);
       assertThat(jdbc.queryForObject("select description from movie where id=?",String.class,first)).isEqualTo("Antigo");
       assertThat(jdbc.queryForObject("select metadata_manual_override from movie where id=?",Boolean.class,edited)).isTrue();
       var store=new TmdbMetadataRefreshPostgresAdapter(new NamedParameterJdbcTemplate(ds));
