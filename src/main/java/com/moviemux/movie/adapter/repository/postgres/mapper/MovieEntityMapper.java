@@ -26,6 +26,7 @@ public final class MovieEntityMapper {
     result.setPortugueseUrlTrailer(source.getPortugueseUrlTrailer());
     result.setEnglishUrlTrailer(source.getEnglishUrlTrailer());
     result.setDescription(source.getDescription());
+    result.setDescriptionEn(source.getDescriptionEn());
     result.setReleaseDate(source.getReleaseDate());
     result.setTmdbId(source.getTmdbId());
     result.setImdbId(source.getImdbId());

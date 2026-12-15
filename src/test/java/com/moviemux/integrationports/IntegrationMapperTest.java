@@ -41,6 +41,23 @@ class IntegrationMapperTest {
         assertThat(failure.getStatus()).isEqualTo(404);
         assertThat(failure.getMessage()).isEqualTo("External integration failed");
     }
+    @Test void retryAfterIsTypedAndNeverExposesProviderPayload() {
+        for(String value:List.of("7200", "not-a-delay", "-1")) {
+            var headers=new org.springframework.http.HttpHeaders();
+            headers.set("Retry-After",value);
+            var mapped=IntegrationFailureMapper.map(HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,"Rate limited",headers,new byte[0],null));
+            assertThat(mapped.getStatus()).isEqualTo(429);
+            if(value.equals("7200")) assertThat(mapped.getRetryAfter()).isEqualTo(java.time.Duration.ofHours(2));
+            else assertThat(mapped.getRetryAfter()).isNull();
+        }
+        var headers=new org.springframework.http.HttpHeaders();
+        headers.set("Retry-After",java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+            .plusHours(4).format(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME));
+        var mapped=IntegrationFailureMapper.map(HttpClientErrorException.create(
+            org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,"Rate limited",headers,new byte[0],null));
+        assertThat(mapped.getRetryAfter()).isGreaterThan(java.time.Duration.ofHours(3));
+    }
     @Test void malformedAndTransportFailuresAreDistinct() {
         assertThat(IntegrationFailureMapper.map(new HttpMessageNotReadableException("bad body", new MockHttpInputMessage(new byte[0]))).getKind()).isEqualTo(IntegrationFailure.Kind.INVALID_RESPONSE);
         assertThat(IntegrationFailureMapper.map(new java.util.concurrent.TimeoutException()).getKind()).isEqualTo(IntegrationFailure.Kind.TRANSPORT);

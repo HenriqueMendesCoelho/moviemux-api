@@ -19,6 +19,8 @@ public class MovieInfoResponseDto {
 	private String title;
 	private String urlImage;
 	private String description;
+  private String descriptionPtBr;
+  private String descriptionEn;
 
 	public MovieInfoResponseDto(MovieSummary summary) {
 		title = StringUtils.isNotBlank(summary.getPortugueseTitle()) ? summary.getPortugueseTitle()
@@ -26,6 +28,9 @@ public class MovieInfoResponseDto {
 		urlImage = StringUtils.isNotBlank(summary.getUrlImagePortuguese()) ? summary.getUrlImagePortuguese()
 				: summary.getUrlImageEnglish();
 		description = summary.getDescription();
+    descriptionPtBr = summary.getDescriptionPtBr() != null && !summary.getDescriptionPtBr().isBlank()
+        ? summary.getDescriptionPtBr() : description != null && !description.isBlank() ? description : null;
+    descriptionEn = summary.getDescriptionEn();
 	}
 
 }

@@ -113,10 +113,10 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
     var params=scope(collection,actor);params.put("entry",entry);
     if(!allowed(params))return Optional.empty();
     var films=jdbc.query("with filtered as (select "+METADATA+
-        ",m.description,m.director,m.imdb_id,m.portuguese_url_trailer,m.english_url_trailer,e.entry_description "+ENTRIES+
+        ",m.description,m.description_en,m.director,m.imdb_id,m.portuguese_url_trailer,m.english_url_trailer,e.entry_description "+ENTRIES+
         " and e.entry_id=:entry)"+AGGREGATES+" select * from projected",params,(rs,n)->new Detail(card(rs),
         rs.getString("description"),rs.getString("director"),rs.getString("imdb_id"),
-        rs.getString("portuguese_url_trailer"),rs.getString("english_url_trailer"),List.of(),false,null,null,null,false,rs.getString("entry_description"),false));
+        rs.getString("portuguese_url_trailer"),rs.getString("english_url_trailer"),List.of(),false,null,null,null,false,rs.getString("entry_description"),false,null,null,rs.getString("description_en")));
     if(films.isEmpty())return Optional.empty();
     var f=films.getFirst();params.put("movie",f.film().movieId());
     var genres=jdbc.query("select distinct g.id,g.name,g.tmdb_id from movies_genres mg join movie_genre g on g.id=mg.genre_id where mg.movie_id=:movie order by g.name,g.id",params,(rs,n)->genre(rs));
@@ -150,7 +150,7 @@ public class CollectionLibraryPostgresAdapter implements CollectionLibrary {
               select 1 from ranking_membership_grant g where g.ranking_id=:collection and g.user_id=:actor and g.capability='ADD_ENTRY'))))
         """,params,Boolean.class));
     return Optional.of(new Detail(f.film(),f.description(),f.director(),f.imdbId(),f.portugueseUrlTrailer(),
-        f.englishUrlTrailer(),genres,repeat,latest,creator.displayName(),creator.publicCode(),creator.deleted(),f.entryDescription(),canEdit,creator.badge(),creator.avatarUrl()));
+        f.englishUrlTrailer(),genres,repeat,latest,creator.displayName(),creator.publicCode(),creator.deleted(),f.entryDescription(),canEdit,creator.badge(),creator.avatarUrl(),f.descriptionEn()));
   }
   @Override public Optional<RoundPage> rounds(UUID collection,UUID actor,UUID entry,Long before,int limit){
     var params=scope(collection,actor);params.put("entry",entry);params.put("before",before);params.put("maxRows",limit+1);

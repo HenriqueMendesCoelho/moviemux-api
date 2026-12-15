@@ -54,26 +54,28 @@ public class ImportTmdbCatalogEntryUseCaseImpl implements ImportTmdbCatalogEntry
     return added;
   }
 
-  private void validate(long tmdbId, TmdbMovieCandidate candidate) {
+  public static void validate(long tmdbId, TmdbMovieCandidate candidate) {
     if (candidate == null || candidate.tmdbId() != tmdbId
         || (candidate.imdbId() != null && !IMDB_ID.matcher(candidate.imdbId()).matches())
         || !text(candidate.portugueseTitle(), 150, false) || !text(candidate.englishTitle(), 150, false)
         || !text(candidate.originalTitle(), 150, false) || !text(candidate.director(), 150, false)
         || !text(candidate.description(), Integer.MAX_VALUE, true)
+        || !text(candidate.descriptionPtBr(), Integer.MAX_VALUE, true)
+        || !text(candidate.descriptionEn(), Integer.MAX_VALUE, true)
         || !url(candidate.urlImage()) || !url(candidate.portugueseUrlTrailer()) || !url(candidate.englishUrlTrailer())
         || (candidate.runtime() != null && candidate.runtime() < 0)
         || (candidate.releaseDate() != null && (candidate.releaseDate().getYear() < -4712
             || candidate.releaseDate().getYear() > 294276))) throw TmdbProviderFailureException.invalidResponse();
   }
 
-  private boolean text(String value, int max, boolean multiline) {
+  private static boolean text(String value, int max, boolean multiline) {
     if (value == null) return true;
     if (value.isBlank() || value.codePointCount(0, value.length()) > max) return false;
     return value.codePoints().noneMatch(cp -> (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE)
         || (Character.isISOControl(cp) && !(multiline && (cp == '\n' || cp == '\r' || cp == '\t'))));
   }
 
-  private boolean url(String value) {
+  private static boolean url(String value) {
     if (value == null) return true;
     try {
       var uri = new URI(value);

@@ -64,6 +64,10 @@ public class MovieEntity {
   @Column(columnDefinition = "text", nullable = false)
   private String description;
 
+  // Canonical localization is written by provider refresh, never stale ORM updates.
+  @Column(columnDefinition = "text", updatable = false)
+  private String descriptionEn;
+
   @Column private LocalDate releaseDate;
 
   @Column(nullable = true, unique = true)

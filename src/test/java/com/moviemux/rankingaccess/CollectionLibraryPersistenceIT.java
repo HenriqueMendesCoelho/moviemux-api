@@ -60,7 +60,7 @@ class CollectionLibraryPersistenceIT {
       jdbc.update("insert into movies_genres(movie_id,genre_id) values (?,?)",filmA,genre);
       var actor=new RankingActor(owner,true);
       jdbc.update("update ranking_movie_entry set added_by_author_id=? where ranking_id=? and entry_id=?",author,ranking,entryA);
-      jdbc.update("update movie set url_image='/poster-a.jpg' where id=?",filmA);
+      jdbc.update("update movie set url_image='/poster-a.jpg',description_en='English synopsis' where id=?",filmA);
       var statistics = new com.moviemux.rankingcontent.domain.usecase.impl.ReadCollectionStatisticsUseCaseImpl(
           new com.moviemux.rankingcontent.adapter.repository.postgres.CollectionStatisticsPostgresAdapter(new NamedParameterJdbcTemplate(ds)),java.time.Clock.systemUTC());
       var stats = tx.execute(st->statistics.execute(actor,ranking));
@@ -174,6 +174,10 @@ class CollectionLibraryPersistenceIT {
       assertThatThrownBy(()->reviews.read(actor,other,outsiderEntry,revealed,1,10,com.moviemux.rankingcontent.domain.model.CollectionRoundReviews.Order.NAME_ASC)).isInstanceOf(RankingEntriesDeniedException.class);
       var detail=tx.execute(s->service.detail(actor,ranking,entryA));
       assertThat(detail.description()).isEqualTo("Synopsis A");
+      assertThat(detail.descriptionEn()).isEqualTo("English synopsis");
+      var localized=com.moviemux.rankingcontent.adapter.controller.dto.CollectionLibraryHttpDto.detail(detail);
+      assertThat(localized.descriptionPtBr()).isEqualTo("Synopsis A");
+      assertThat(localized.descriptionEn()).isEqualTo("English synopsis");
       assertThat(detail.addedByDisplayName()).isEqualTo("Synthetic");
       assertThat(detail.addedByPublicCode()).isNotEqualTo(owner).isNotEqualTo(author);
       assertThat(detail.addedByDeleted()).isFalse();

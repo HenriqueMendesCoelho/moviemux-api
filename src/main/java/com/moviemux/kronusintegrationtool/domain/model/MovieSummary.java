@@ -26,6 +26,8 @@ public class MovieSummary {
   private String portugueseUrlTrailer;
   private String englishUrlTrailer;
   private String description;
+  private String descriptionPtBr;
+  private String descriptionEn;
   private List<String> genres;
   private LocalDate releaseDate;
   private Integer runtime;

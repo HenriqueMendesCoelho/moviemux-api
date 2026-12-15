@@ -28,6 +28,28 @@ class CatalogMissingMetadataContractTest {
     assertThat(mapped.getDirector()).isNull();
     assertThat(mapped.getDescription()).isNull();
   }
+  @Test void localizedSynopsesAreForwardedWithoutInventingEnglishForOldKit() {
+    var legacy=CatalogResponseMapper.summary(MovieSummaryResponseDto.builder().description("Português").build());
+    assertThat(legacy.getDescriptionPtBr()).isEqualTo("Português");
+    assertThat(legacy.getDescriptionEn()).isNull();
+    var localized=CatalogResponseMapper.summary(MovieSummaryResponseDto.builder()
+        .description("Legado").descriptionPtBr("Português").descriptionEn("English").build());
+    assertThat(localized.getDescription()).isEqualTo("Legado");
+    assertThat(localized.getDescriptionPtBr()).isEqualTo("Português");
+    assertThat(localized.getDescriptionEn()).isEqualTo("English");
+    var summary=new com.moviemux.kronusintegrationtool.adapter.controller.dto.MovieSummaryResponseDto(localized);
+    var info=new com.moviemux.kronusintegrationtool.adapter.controller.dto.MovieInfoResponseDto(localized);
+    assertThat(summary.getDescriptionPtBr()).isEqualTo("Português");
+    assertThat(summary.getDescriptionEn()).isEqualTo("English");
+    assertThat(info.getDescriptionPtBr()).isEqualTo("Português");
+    assertThat(info.getDescriptionEn()).isEqualTo("English");
+    var empty=CatalogResponseMapper.summary(MovieSummaryResponseDto.builder()
+        .description(" ").descriptionPtBr(" ").descriptionEn("").build());
+    assertThat(empty.getDescriptionPtBr()).isNull();
+    assertThat(empty.getDescriptionEn()).isNull();
+    assertThat(new com.moviemux.kronusintegrationtool.adapter.controller.dto.MovieSummaryResponseDto(legacy).getDescriptionEn()).isNull();
+  }
+
   @Test void optionalBackdropIsOnlyPassedThroughForSafeProviderPaths() {
     var valid=CatalogResponseMapper.summary(MovieSummaryResponseDto.builder().backdropPath("/abc_def-123.jpg").build());
     assertThat(valid.getBackdropPath()).isEqualTo("/abc_def-123.jpg");

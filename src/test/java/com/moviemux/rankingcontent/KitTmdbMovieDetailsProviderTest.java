@@ -36,6 +36,18 @@ class KitTmdbMovieDetailsProviderTest {
         ID,null,null,null,null,null,null,null,null,null,null,null));
   }
 
+  @Test void localizedDescriptionUsesGenuineEnglishAndOldKitRemainsCompatible() {
+    var localized=new KitTmdbMovieDetailsProvider(id->MovieSummary.builder().tmdbId(id)
+        .description("Legado").descriptionPtBr("Português").descriptionEn("English").build()).fetch(ID);
+    assertThat(localized.description()).isEqualTo("Legado");
+    assertThat(localized.portugueseDescription()).isEqualTo("Português");
+    assertThat(localized.descriptionEn()).isEqualTo("English");
+    var older=new KitTmdbMovieDetailsProvider(id->MovieSummary.builder().tmdbId(id)
+        .description("Somente português").descriptionEn(" ").build()).fetch(ID);
+    assertThat(older.portugueseDescription()).isEqualTo("Somente português");
+    assertThat(older.descriptionEn()).isNull();
+  }
+
   @Test void absoluteNullAndMalformedMediaAreNotReinterpreted() {
     for(String value:new String[]{null,"https://image.tmdb.org/t/p/original/existing.jpg","https://www.youtube.com/watch?v=HRyy_FdyieU",
         "/../unsafe.jpg","//example.invalid/poster.jpg","/poster.jpg?x=1","relative.jpg","javascript:alert(1)","https://user:pass@example.invalid/x","not-a-video!","x/y?z=12345"}) {

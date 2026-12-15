@@ -27,12 +27,13 @@ public class KitTmdbMovieDetailsProvider implements TmdbMovieDetailsProvider {
           absentIfBlank(value.getDirector()), poster(absentIfBlank(value.getUrlImageEnglish())),
           trailer(absentIfBlank(value.getPortugueseUrlTrailer())), trailer(absentIfBlank(value.getEnglishUrlTrailer())),
           absentIfBlank(value.getDescription()),
-          value.getReleaseDate(), value.getRuntime());
+          value.getReleaseDate(), value.getRuntime(), absentIfBlank(value.getDescriptionPtBr()),
+          absentIfBlank(value.getDescriptionEn()));
     } catch (IntegrationFailure failure) {
       var status = failure.getStatus();
       throw switch (failure.getKind()) {
         case REMOTE_STATUS -> status == null ? TmdbProviderFailureException.transport()
-            : TmdbProviderFailureException.remoteStatus(status);
+            : TmdbProviderFailureException.remoteStatus(status, failure.getRetryAfter());
         case INVALID_RESPONSE -> TmdbProviderFailureException.invalidResponse();
         case TRANSPORT -> TmdbProviderFailureException.transport();
       };

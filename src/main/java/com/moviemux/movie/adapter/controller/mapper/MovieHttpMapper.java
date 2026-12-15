@@ -40,6 +40,8 @@ public final class MovieHttpMapper {
 
   public static MovieResponseDto movie(Movie source) {
     MovieResponseDto result = new MovieResponseDto();
+    result.setDescriptionPtBr(source.getDescription());
+    result.setDescriptionEn(source.getDescriptionEn());
     result.setId(source.getId());
     result.setPortugueseTitle(source.getPortugueseTitle());
     result.setEnglishTitle(source.getEnglishTitle());
